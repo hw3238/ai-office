@@ -130,12 +130,19 @@ function wrap(ctx: CanvasRenderingContext2D, text: string, maxWidth: number): st
   return out;
 }
 
-const FONT = '"Apple SD Gothic Neo", "Pretendard", "Noto Sans KR", "Malgun Gothic", sans-serif';
+const FONT = '"Pretendard", "Apple SD Gothic Neo", "Noto Sans KR", "Malgun Gothic", sans-serif';
 
 /** 공유 카드 PNG 생성 (1080×1350) */
 export async function makeShareCard(meeting: Meeting, team: Expert[]): Promise<string> {
   const W = 1080;
   const H = 1350;
+  if (document.fonts && document.fonts.ready) {
+    try {
+      await document.fonts.ready;
+    } catch {
+      /* 폰트 로딩 실패해도 계속 진행 */
+    }
+  }
   const canvas = document.createElement('canvas');
   canvas.width = W;
   canvas.height = H;

@@ -88,6 +88,10 @@ cd android && ./gradlew assembleDebug
 
 앱은 웹 자산을 로컬에 포함해 오프라인에서도 열리고, 실행 시 `version.js`를 확인해 새 버전이 있으면 내 정보 화면에 알려줍니다.
 
+## 글꼴
+
+본문 글꼴은 **Pretendard**(SIL Open Font License 1.1)를 앱에 포함해 사용합니다. 라이선스 전문은 <https://github.com/orioncactus/pretendard>에서 확인할 수 있습니다.
+
 ## 구성
 
 ```

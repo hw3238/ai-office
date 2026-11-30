@@ -44,6 +44,18 @@ function check(name, ok, detail = '') {
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
+async function shot(page, file, extra = {}) {
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    try {
+      await page.screenshot({ path: file, animations: 'disabled', timeout: 20000, ...extra });
+      return true;
+    } catch {
+      await page.waitForTimeout(700);
+    }
+  }
+  return false;
+}
+
 async function waitForCount(page, selector, min, timeout = 12000) {
   const started = Date.now();
   let count = 0;
@@ -216,6 +228,7 @@ async function main() {
   check('모바일 오버플로 없음(설정)', overflow2 <= 1, `${overflow2}px`);
   await page.screenshot({ path: path.join(SHOTS, '09-profile-mobile.png'), animations: 'disabled' });
 
+  await guest.close();
   step('8. 데스크톱 뷰포트');
   const desktopCtx = await browser.newContext({
     viewport: { width: 1440, height: 900 },
@@ -234,7 +247,7 @@ async function main() {
   check('데스크톱 회의실', await desktop.getByTestId('office-room').isVisible());
   const dOverflow = await desktop.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   check('데스크톱 오버플로 없음', dOverflow <= 1, `${dOverflow}px`);
-  await desktop.screenshot({ path: path.join(SHOTS, '10-office-desktop.png'), animations: 'disabled', timeout: 20000 });
+  check('데스크톱 화면 캡처', await shot(desktop, path.join(SHOTS, '10-office-desktop.png')));
 
   await desktop.getByTestId('topic-input').fill('스레드 바이럴 전략 짜줘');
   await desktop.getByTestId('topic-send').click();
@@ -242,7 +255,7 @@ async function main() {
   await desktop.getByTestId('skip-to-report').click();
   await desktop.waitForTimeout(1000);
   check('데스크톱 보고서', await desktop.getByTestId('report-view').isVisible());
-  await desktop.screenshot({ path: path.join(SHOTS, '11-report-desktop.png'), animations: 'disabled', timeout: 20000 });
+  check('데스크톱 보고서 캡처', await shot(desktop, path.join(SHOTS, '11-report-desktop.png')));
 
   step('9. 콘솔 오류');
   const realErrors = consoleErrors.filter((t) => !t.includes('favicon') && !t.includes('supabase.co/rest/v1/office_'));

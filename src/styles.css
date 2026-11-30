@@ -1,3 +1,35 @@
+@font-face {
+  font-family: 'Pretendard';
+  src: url('./assets/fonts/Pretendard-Regular.woff2') format('woff2');
+  font-weight: 400 500;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Pretendard';
+  src: url('./assets/fonts/Pretendard-SemiBold.woff2') format('woff2');
+  font-weight: 600;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Pretendard';
+  src: url('./assets/fonts/Pretendard-Bold.woff2') format('woff2');
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Pretendard';
+  src: url('./assets/fonts/Pretendard-ExtraBold.woff2') format('woff2');
+  font-weight: 800 900;
+  font-style: normal;
+  font-display: swap;
+}
+
 /* ─────────────────────────────
    AI 오피스 · 디자인 시스템
    따뜻한 크림 + 파스텔 (스카이·라벤더·피치)
@@ -29,13 +61,17 @@
   --r-md: 18px;
   --r-sm: 12px;
   --nav-h: 74px;
-  --font: -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Pretendard', 'Noto Sans KR',
+  --font: 'Pretendard', -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Noto Sans KR',
     'Malgun Gothic', system-ui, sans-serif;
 }
 
 * {
   box-sizing: border-box;
   -webkit-tap-highlight-color: transparent;
+}
+
+[hidden] {
+  display: none !important;
 }
 
 html,
@@ -931,6 +967,13 @@ img {
   transform: scale(1.06);
 }
 
+.avatar b {
+  display: block;
+  line-height: 1;
+  padding-bottom: 1px;
+  transform: translateY(-0.5px);
+}
+
 .avatar--talk {
   animation: talk-pulse 1.5s ease-in-out infinite;
 }
@@ -1166,6 +1209,13 @@ img {
   flex: none;
 }
 
+.invite-link > span:nth-child(2) {
+  min-width: 0;
+  flex: 1;
+  padding-right: 6px;
+  overflow: hidden;
+}
+
 .invite-link-title {
   display: block;
   font-size: 13px;
@@ -1175,6 +1225,8 @@ img {
 
 .invite-link-sub {
   display: block;
+  white-space: normal;
+  word-break: keep-all;
   font-size: 10.5px;
   color: var(--muted);
   font-weight: 700;
@@ -2817,6 +2869,20 @@ img {
   .room-bubble {
     max-width: 240px;
     font-size: 11.5px;
+  }
+
+  .seat .avatar {
+    width: 58px !important;
+    height: 58px !important;
+  }
+
+  .seat-name {
+    font-size: 12.5px;
+  }
+
+  .seat-chair {
+    width: 52px;
+    height: 52px;
   }
 
   .ask-bar {
