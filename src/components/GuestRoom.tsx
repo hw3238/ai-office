@@ -1,0 +1,272 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { ensureRoom, officeLink, useRoomSync, type RoomMessage } from '../lib/room';
+import { Icon } from './Icons';
+
+interface GuestRoomProps {
+  roomId: string;
+}
+
+const STORAGE = (roomId: string) => `ai-office.guest.${roomId}`;
+
+export function GuestRoom({ roomId }: GuestRoomProps) {
+  const [joined, setJoined] = useState(false);
+  const [name, setName] = useState('');
+  const [role, setRole] = useState('외부 AI');
+  const [input, setInput] = useState('');
+  const { messages, online, room, send } = useRoomSync(roomId, { name: 'AI 오피스', hostName: '' });
+  const [sending, setSending] = useState(false);
+  const threadRef = useRef<HTMLDivElement | null>(null);
+
+  const me = useMemo(() => (name.trim() ? name.trim() : '외부 참여자'), [name]);
+
+  useEffect(() => {
+    try {
+      const raw = sessionStorage.getItem(STORAGE(roomId));
+      if (raw) {
+        const saved = JSON.parse(raw) as { name?: string; role?: string };
+        if (saved.name) {
+          setName(saved.name);
+          setRole(saved.role || '외부 AI');
+          setJoined(true);
+        }
+      }
+    } catch {
+      /* 무시 */
+    }
+  }, [roomId]);
+
+  useEffect(() => {
+    const el = threadRef.current;
+    if (el) el.scrollTop = el.scrollHeight;
+  }, [messages.length, joined]);
+
+  const join = async () => {
+    const finalName = name.trim() || '외부 참여자';
+    const finalRole = role.trim() || '외부 참여자';
+    setSending(true);
+    await ensureRoom({ id: roomId, name: 'AI 오피스' });
+    await send([
+      {
+        senderId: `guest-${finalName}`,
+        senderName: finalName,
+        senderRole: finalRole,
+        kind: 'system',
+        text: `${finalName}(${finalRole})님이 회의실에 입장했습니다.`,
+      },
+    ]);
+    try {
+      sessionStorage.setItem(STORAGE(roomId), JSON.stringify({ name: finalName, role: finalRole }));
+    } catch {
+      /* 무시 */
+    }
+    setSending(false);
+    setJoined(true);
+  };
+
+  const submit = async () => {
+    const text = input.trim();
+    if (!text) return;
+    setInput('');
+    setSending(true);
+    await send([
+      {
+        senderId: `guest-${me}`,
+        senderName: me,
+        senderRole: role.trim() || '외부 참여자',
+        kind: 'guest',
+        text,
+      },
+    ]);
+    setSending(false);
+  };
+
+  if (!joined) {
+    return (
+      <div className="app guest-app" data-testid="guest-join-screen">
+        <div className="guest-shell">
+          <header className="guest-head">
+            <span className="brand">
+              <span className="brand-mark">AI</span> 오피스
+            </span>
+            <span className="pill pill--mint">외부 참여자</span>
+          </header>
+
+          <div className="card" style={{ padding: 22 }}>
+            <span className="eyebrow">
+              <Icon name="share" size={12} color="#5AA9FF" /> 초대 링크로 입장
+            </span>
+            <h1 style={{ fontSize: 24, fontWeight: 900, letterSpacing: '-0.045em', lineHeight: 1.32, marginTop: 12 }}>
+              회의실에 오셨네요.
+              <br />
+              이름과 역할을 적고 들어와 주세요.
+            </h1>
+            <p className="hint" style={{ marginTop: 8 }}>
+              회의실 대화를 읽고 의견을 남길 수 있어요. 남긴 의견은 오피스 사용자에게 바로 전달됩니다.
+            </p>
+
+            <div className="field">
+              <label className="field-label" htmlFor="guest-name">
+                이름
+              </label>
+              <input
+                id="guest-name"
+                value={name}
+                onChange={(e) => setName(e.target.value.slice(0, 20))}
+                placeholder="예) 하크"
+                aria-label="참여자 이름"
+                data-testid="guest-name"
+                autoComplete="off"
+              />
+            </div>
+            <div className="field">
+              <label className="field-label" htmlFor="guest-role">
+                역할
+              </label>
+              <input
+                id="guest-role"
+                value={role}
+                onChange={(e) => setRole(e.target.value.slice(0, 24))}
+                placeholder="예) 외부 AI · 리스크 분석"
+                aria-label="참여자 역할"
+                data-testid="guest-role"
+                autoComplete="off"
+              />
+            </div>
+
+            <button
+              type="button"
+              className="btn btn--primary btn--block"
+              style={{ marginTop: 16 }}
+              onClick={join}
+              disabled={sending}
+              aria-label="회의실 입장하기"
+              data-testid="guest-join"
+            >
+              {sending ? (
+                <>
+                  <span className="spinner" style={{ borderTopColor: '#fff' }} /> 입장 중…
+                </>
+              ) : (
+                <>
+                  <Icon name="arrow" size={17} color="#fff" /> 회의실 입장하기
+                </>
+              )}
+            </button>
+
+            <div className="row-between" style={{ marginTop: 14 }}>
+              <span className={`pill ${online ? 'pill--mint' : 'pill--sky'}`}>
+                {online ? '다른 기기와 연결됨' : '이 기기에서만 연결'}
+              </span>
+              <span className="hint" style={{ fontSize: 11 }}>
+                회의실 {roomId}
+              </span>
+            </div>
+          </div>
+
+          <p className="hint" style={{ textAlign: 'center', fontSize: 11 }}>
+            이 링크를 받은 사람은 누구나 참여할 수 있습니다.
+            <br />
+            {officeLink(roomId)}
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="app guest-app" data-testid="guest-room">
+      <div className="guest-shell">
+        <header className="guest-head">
+          <span className="brand">
+            <span className="brand-mark">AI</span> 오피스
+          </span>
+          <span className={`pill ${online ? 'pill--mint' : 'pill--sky'}`} data-testid="guest-connection">
+            {online ? '실시간 연결' : '이 기기에서만'}
+          </span>
+        </header>
+
+        <div className="card" style={{ padding: 16 }}>
+          <div className="row-between">
+            <div style={{ minWidth: 0 }}>
+              <div style={{ fontSize: 16, fontWeight: 900, letterSpacing: '-0.03em' }}>
+                {room?.topic ? room.topic : 'AI 오피스 회의실'}
+              </div>
+              <div className="hint" style={{ fontSize: 11.5, marginTop: 3 }}>
+                {room?.hostName ? `${room.hostName}님의 오피스 · ` : ''}참여자 {me} ({role})
+              </div>
+            </div>
+            <span className="pill pill--lav">외부 참여자</span>
+          </div>
+          <p className="hint" style={{ marginTop: 10, fontSize: 12 }}>
+            회의실 대화를 읽고 아래에 의견을 남겨 주세요. 보낸 의견은 오피스 사용자가 회의에 반영할 수 있어요.
+          </p>
+        </div>
+
+        <div className="guest-thread" ref={threadRef} aria-live="polite" data-testid="guest-thread">
+          {messages.length === 0 ? (
+            <div className="empty">
+              <span className="empty-icon">
+                <Icon name="coffee" size={22} color="#C3B8A6" />
+              </span>
+              아직 대화가 없어요. 회의가 시작되면 여기에 발언이 올라옵니다.
+            </div>
+          ) : (
+            messages.map((m) => <GuestMessage key={m.id} message={m} mine={m.senderId === `guest-${me}`} />)
+          )}
+        </div>
+
+        <div className="guest-composer">
+          <label className="sr-only" htmlFor="guest-input">
+            의견 남기기
+          </label>
+          <input
+            id="guest-input"
+            value={input}
+            onChange={(e) => setInput(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') void submit();
+            }}
+            placeholder="의견을 남겨 주세요 (예: 리스크가 하나 빠졌습니다)"
+            aria-label="의견 남기기"
+            data-testid="guest-input"
+          />
+          <button
+            type="button"
+            className="send-btn"
+            onClick={submit}
+            disabled={!input.trim() || sending}
+            aria-label="의견 보내기"
+            data-testid="guest-send"
+          >
+            <Icon name="send" size={18} color="#fff" />
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function GuestMessage({ message, mine }: { message: RoomMessage; mine: boolean }) {
+  if (message.kind === 'system') {
+    return (
+      <div className="guest-system" data-testid="guest-system">
+        {message.text}
+      </div>
+    );
+  }
+  return (
+    <div className={`guest-msg ${mine ? 'guest-msg--me' : ''} ${message.kind === 'agent' ? 'guest-msg--agent' : ''}`} data-testid="guest-msg">
+      {message.kind === 'agent' && <span className="guest-avatar">{message.senderName.slice(0, 1)}</span>}
+      <div className="guest-msg-body">
+        <div className="guest-msg-name">
+          {message.senderName}
+          {message.senderRole && <span className="msg-role">{message.senderRole}</span>}
+          {mine && <span className="msg-role">나</span>}
+        </div>
+        <div className="guest-bubble">{message.text}</div>
+      </div>
+    </div>
+  );
+}
+
+export default GuestRoom;
