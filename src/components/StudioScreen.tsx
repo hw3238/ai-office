@@ -41,6 +41,7 @@ export function StudioScreen({ session, team, guests, online, onUpdate, onBack, 
   const [tab, setTab] = useState<'preview' | 'code' | 'doc'>('preview');
   const [expanded, setExpanded] = useState(false);
   const [showLogs, setShowLogs] = useState(false);
+  const [focus, setFocus] = useState<string | null>(null);
   const [camView, setCamView] = useState<'overview' | 'meeting' | 'desk'>('meeting');
   const threadRef = useRef<HTMLDivElement | null>(null);
   const sceneRef = useRef<LiveSession>(session);
@@ -240,10 +241,7 @@ export function StudioScreen({ session, team, guests, online, onUpdate, onBack, 
           speakerId={speaker}
           messages={session.messages.slice(-10).map((m) => ({ actor: m.actor, name: m.name, text: m.text, at: m.at, kind: m.kind, chip: m.chip }))}
           preset={camView}
-          onPick={(id) => {
-            const e = team.find((x) => x.id === id);
-            if (e) onToast(`${e.name} · ${e.role}`);
-          }}
+          onPick={(id) => setFocus(id)}
           height={286}
           compact
         />
@@ -322,7 +320,12 @@ export function StudioScreen({ session, team, guests, online, onUpdate, onBack, 
               const e = team.find((x) => x.id === m.actor);
               const guest = m.actor.startsWith('guest:');
               return (
-                <div key={m.id} className={`live-msg ${m.kind === 'user' ? 'live-msg--me' : ''} ${guest ? 'live-msg--guest' : ''}`} data-testid="live-msg">
+                <div
+                  key={m.id}
+                  id={`msg-${m.id}`}
+                  className={`live-msg ${m.kind === 'user' ? 'live-msg--me' : ''} ${guest ? 'live-msg--guest' : ''}`}
+                  data-testid="live-msg"
+                >
                   {!guest && e && <Avatar expert={e} size={30} presence={m.actor === speaker ? 'talk' : 'idle'} />}
                   {guest && <span className="guest-mini" style={{ background: guestColor(m.name) }}>{m.name.slice(0, 1)}</span>}
                   <div className="live-msg-body">
@@ -499,6 +502,58 @@ export function StudioScreen({ session, team, guests, online, onUpdate, onBack, 
           )}
         </section>
       )}
+
+      {focus &&
+        createPortal(
+          (() => {
+            const isGuest = focus.startsWith('guest:');
+            const e = team.find((x) => x.id === focus);
+            const name = isGuest ? focus.slice(6) : e?.name ?? 'AI 직원';
+            const role = isGuest ? '외부 참여자' : e?.role ?? '';
+            const last = [...session.messages].reverse().find((m) => m.actor === focus);
+            return (
+              <div className="agent-focus-backdrop" onClick={() => setFocus(null)} role="presentation">
+                <div className="agent-focus card" onClick={(ev) => ev.stopPropagation()} role="dialog" aria-modal="true" aria-label={`${name} 정보`} data-testid="agent-focus">
+                  <div className="agent-focus-head">
+                    {e ? <Avatar expert={e} size={46} presence="talk" /> : <span className="guest-mini" style={{ width: 46, height: 46, fontSize: 18, background: guestColor(name) }}>{name.slice(0, 1)}</span>}
+                    <div style={{ minWidth: 0, flex: 1 }}>
+                      <b>{name}</b>
+                      <span>{role}</span>
+                    </div>
+                    <button type="button" className="icon-btn icon-btn--sm" onClick={() => setFocus(null)} aria-label="닫기">
+                      <Icon name="close" size={16} color="#4A4757" />
+                    </button>
+                  </div>
+                  <div className="agent-focus-status">
+                    <span className={`pill ${done ? 'pill--done' : 'pill--sky'}`}>
+                      {done ? '작업 완료' : stage === 'meet' ? '회의 중' : '작업 중'}
+                    </span>
+                    {activity[focus]?.chip && <span className="live-chip">{activity[focus]?.chip}</span>}
+                  </div>
+                  <p className="agent-focus-line">{last ? last.text : '아직 이 직원의 발언이 없어요.'}</p>
+                  <div className="agent-focus-actions">
+                    {last && (
+                      <button
+                        type="button"
+                        className="btn btn--soft btn--sm"
+                        onClick={() => {
+                          setFocus(null);
+                          window.setTimeout(() => document.getElementById(`msg-${last.id}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 80);
+                        }}
+                      >
+                        대화에서 보기
+                      </button>
+                    )}
+                    <button type="button" className="btn btn--ghost btn--sm" onClick={() => setFocus(null)}>
+                      닫기
+                    </button>
+                  </div>
+                </div>
+              </div>
+            );
+          })(),
+          document.body,
+        )}
 
       {expanded &&
         createPortal(

@@ -103,9 +103,9 @@ function titleFor(kind: AppKind, subjectRaw: string, audience: string, brand: st
     case 'dashboard':
       return `${subject} 한눈에 보는 ${brand}`;
     case 'calculator':
-      return `${subject} 바로 계산하기`;
+      return subject.includes('계산기') ? subject : `${subject} 계산기`;
     case 'timer':
-      return `${subject} 집중 타이머`;
+      return subject.includes('타이머') ? subject : `${subject} 집중 타이머`;
     case 'todo':
       return `${subject} 오늘의 할 일`;
     case 'quiz':
@@ -117,7 +117,7 @@ function titleFor(kind: AppKind, subjectRaw: string, audience: string, brand: st
     case 'shop':
       return `${subject} 셀렉션`;
     case 'budget':
-      return `${subject} 가계부`;
+      return subject.includes('가계부') ? subject : `${subject} 가계부`;
   }
 }
 
