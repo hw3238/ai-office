@@ -12,7 +12,7 @@
  */
 import { chromium } from 'playwright';
 import { spawn } from 'node:child_process';
-import { mkdirSync, existsSync } from 'node:fs';
+import { mkdirSync, existsSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -166,6 +166,9 @@ async function main() {
   await page.waitForTimeout(1500);
   check('실행 완료 상태', (await page.getByTestId('studio-status').innerText()).includes('완료'));
   check('완료 보고', await page.getByTestId('done-report').isVisible());
+  await page.getByTestId('artifact-panel').scrollIntoViewIfNeeded();
+  await page.waitForTimeout(500);
+  await shot(page, path.join(SHOTS, '03-live-preview-mobile.png'));
 
   step('4. 실제로 동작하는 미리보기');
   const frame = page.frameLocator('[data-testid="artifact-frame"]');
@@ -180,7 +183,6 @@ async function main() {
   await frame.locator('#themeToggle').click();
   await page.waitForTimeout(300);
   check('다크 모드 토글', (await frame.locator('body').getAttribute('class'))?.includes('dark') === true);
-  await shot(page, path.join(SHOTS, '03-live-preview-mobile.png'));
 
   step('5. 사용자 지시 반영 (색상)');
   const v1 = await page.getByTestId('artifact-version').innerText();
@@ -194,23 +196,43 @@ async function main() {
   const v2 = await page.getByTestId('artifact-version').innerText();
   check('새 버전 생성', v1 !== v2, `${v1} → ${v2}`);
   check('응답 발언 추가', (await page.locator('[data-testid="live-msg"]').count()) > m2);
+  await page.getByTestId('artifact-panel').scrollIntoViewIfNeeded();
+  await page.waitForTimeout(600);
   await shot(page, path.join(SHOTS, '04-request-mint-mobile.png'));
 
   step('6. 지시 반영 (로그인 폼)');
   await page.getByTestId('live-input').fill('로그인 폼도 추가해');
   await page.getByTestId('live-send').click();
   const frame2 = page.frameLocator('[data-testid="artifact-frame"]');
-  const authAdded = await waitFor(async () => (await frame2.locator('#authModal').count()) > 0, 12000, 300);
+  const authAdded = await waitFor(async () => {
+    try {
+      return (await frame2.locator('#authModal').count()) > 0;
+    } catch {
+      return false;
+    }
+  }, 12000, 300);
   check('로그인 폼 실제 추가', authAdded);
   if (authAdded) {
-    await frame2.locator('#loginBtn').click();
-    await page.waitForTimeout(300);
-    check('로그인 모달 열림', await frame2.locator('#authModal.open').count());
-    await frame2.locator('#authEmail').fill('hello@example.com');
-    await frame2.locator('#authPw').fill('1234');
-    await frame2.locator('#authForm button[type="submit"]').click();
-    await page.waitForTimeout(400);
-    check('로그인 동작', (await frame2.locator('#loginBtn').innerText()).length > 0);
+    // 생성된 결과물 코드를 그대로 열어 로그인 동작을 검증한다
+    const srcdoc = (await page.locator('[data-testid="artifact-frame"]').getAttribute('srcdoc')) ?? '';
+    writeFileSync(path.join(ROOT, 'dist-e2e', 'app-test.html'), srcdoc);
+    const appPage = await context.newPage();
+    await appPage.goto(`${BASE}app-test.html`, { waitUntil: 'domcontentloaded' });
+    await appPage.locator('#loginBtn').click();
+    await appPage.waitForTimeout(250);
+    check('로그인 모달 열림', (await appPage.locator('#authModal.open').count()) === 1);
+    await appPage.locator('#authEmail').fill('not-an-email');
+    await appPage.locator('#authPw').fill('1');
+    await appPage.locator('#authForm button[type="submit"]').click();
+    await appPage.waitForTimeout(300);
+    const authErr = await appPage.locator('#authErr').innerText();
+    check('로그인 입력 검증 동작', authErr.includes('이메일') || authErr.includes('비밀번호'), authErr);
+    await appPage.locator('#authEmail').fill('hello@example.com');
+    await appPage.locator('#authPw').fill('1234');
+    await appPage.locator('#authForm button[type="submit"]').click();
+    await appPage.waitForTimeout(400);
+    check('로그인 완료 상태', (await appPage.locator('#loginBtn').innerText()).includes('hello'));
+    await appPage.close();
   }
 
   step('7. 코드·기획 메모·내려받기');
@@ -275,7 +297,13 @@ async function main() {
     return Boolean(s && s.agents.some((a) => a.id.startsWith('guest:')));
   }, 8000, 400);
   check('3D 오피스에 외부 참여자 캐릭터', guest3d);
-  const searchAdded = await waitFor(async () => (await page.frameLocator('[data-testid="artifact-frame"]').locator('#searchModal').count()) > 0, 15000, 400);
+  const searchAdded = await waitFor(async () => {
+    try {
+      return (await page.frameLocator('[data-testid="artifact-frame"]').locator('#searchModal').count()) > 0;
+    } catch {
+      return false;
+    }
+  }, 15000, 400);
   check('외부 발언이 결과물에도 반영', searchAdded);
   await page.waitForTimeout(1200);
   await shot(page, path.join(SHOTS, '07-guest-joined-mobile.png'));
@@ -331,7 +359,8 @@ async function main() {
 main()
   .catch((e) => {
     console.error('E2E 오류:', e);
-    process.exitCode = 1;
+    server.kill();
+    process.exit(1);
   })
   .finally(() => {
     server.kill();
