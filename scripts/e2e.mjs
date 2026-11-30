@@ -249,6 +249,8 @@ async function main() {
   await page.getByTestId('artifact-expand').click();
   await page.waitForTimeout(500);
   check('크게 보기', await page.getByTestId('artifact-full').isVisible());
+  const fullBox = await page.getByTestId('artifact-full').boundingBox();
+  check('크게 보기 전체 화면', Boolean(fullBox && fullBox.y <= 2 && fullBox.height >= 800), fullBox ? `${Math.round(fullBox.y)}px / ${Math.round(fullBox.height)}px` : '없음');
   check('크게 보기 캡처', await shot(page, path.join(SHOTS, '05-full-preview-mobile.png')));
   await page.getByTestId('artifact-full-close').click();
   await page.waitForTimeout(300);

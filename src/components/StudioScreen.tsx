@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import type { Expert } from '../types';
 import { Avatar } from './Avatar';
 import { Icon } from './Icons';
@@ -499,7 +500,8 @@ export function StudioScreen({ session, team, guests, online, onUpdate, onBack, 
         </section>
       )}
 
-      {expanded && (
+      {expanded &&
+        createPortal(
         <div className="preview-full" data-testid="artifact-full">
           <div className="preview-full-head">
             <b>{session.spec.brand} · {KIND_LABEL[session.spec.kind]}</b>
@@ -513,7 +515,8 @@ export function StudioScreen({ session, team, guests, online, onUpdate, onBack, 
             </div>
           </div>
           <iframe {...frameProps} key={`full-${version}-${session.runs}`} className="artifact-frame artifact-frame--full" />
-        </div>
+        </div>,
+        document.body,
       )}
     </div>
   );
