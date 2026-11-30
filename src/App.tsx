@@ -1,30 +1,26 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { AppState, Expert, Meeting } from './types';
+import type { AppState, Expert } from './types';
 import { APP_VERSION, VERSION_JS_URL, loadState, saveState, initialState } from './store';
 import { DEPTS, teamOf } from './data/experts';
-import { createMeeting, reviseMeeting } from './engine/meeting';
-import { createMeetingWithLLM } from './engine/llm';
-import { collectBridgeTurns, externalExperts, mergeBridgeTurns } from './lib/bridge';
+import { createLiveSession } from './live/useLiveSession';
+import type { LiveSession } from './live/types';
 import { AgentSheet } from './components/AgentSheet';
 import { GuestRoom } from './components/GuestRoom';
-import { meetingToRoomMessages, officeLink, updateRoomTopic, useRoomSync } from './lib/room';
+import { officeLink, updateRoomTopic, useRoomSync } from './lib/room';
 import { copyText } from './lib/export';
-import { OfficeScreen } from './components/OfficeScreen';
-import { NewMeetingScreen } from './components/NewMeetingScreen';
-import { MeetingScreen } from './components/MeetingScreen';
-import { MeetingsScreen, ReportsScreen } from './components/ListsScreens';
+import { Office3DHome } from './components/Office3DHome';
+import { StudioScreen } from './components/StudioScreen';
+import { SessionsScreen } from './components/SessionsScreen';
 import { ProfileScreen } from './components/ProfileScreen';
 import { InviteSheet } from './components/InviteSheet';
 import { Icon } from './components/Icons';
 import { Avatar } from './components/Avatar';
 
-type Tab = 'office' | 'meetings' | 'new' | 'reports' | 'profile';
+type Tab = 'office' | 'sessions' | 'profile';
 
 const NAV: { key: Tab; label: string; icon: string }[] = [
   { key: 'office', label: '오피스', icon: 'home' },
-  { key: 'meetings', label: '회의', icon: 'calendar' },
-  { key: 'new', label: '새 회의', icon: 'sparkle' },
-  { key: 'reports', label: '보고서', icon: 'chart' },
+  { key: 'sessions', label: '작업', icon: 'code' },
   { key: 'profile', label: '내 정보', icon: 'user' },
 ];
 
@@ -65,19 +61,18 @@ function OfficeApp() {
   const [state, setState] = useState<AppState>(() => loadState());
   const [tab, setTab] = useState<Tab>('office');
   const [activeId, setActiveId] = useState<string | null>(null);
-  const [openTab, setOpenTab] = useState<'team' | 'joint' | 'report'>('joint');
   const [sheet, setSheet] = useState<'invite' | 'menu' | 'notice' | null>(null);
   const [agentId, setAgentId] = useState<string | null>(null);
   const [toast, setToast] = useState('');
-  const [busy, setBusy] = useState(false);
   const [updateInfo, setUpdateInfo] = useState<{ version: string; size: string } | null>(null);
   const toastTimer = useRef<number | undefined>(undefined);
-  const postedMeetings = useRef<Set<string>>(new Set());
+  const stagePosted = useRef<Record<string, string>>({});
+  const donePosted = useRef<Set<string>>(new Set());
 
   const { messages: roomMessages, online: roomOnline, send: sendRoom } = useRoomSync(state.roomId, {
     name: `${state.userName || '현우'}님의 오피스`,
     hostName: state.userName || '현우',
-    topic: state.meetings[0]?.topic,
+    topic: state.sessions[0]?.topic,
   });
 
   const guestMessages = useMemo(() => roomMessages.filter((m) => m.kind === 'guest'), [roomMessages]);
@@ -123,113 +118,68 @@ function OfficeApp() {
     showToast(ok ? '오피스 초대 링크를 복사했어요. 외부 AI나 동료에게 보내보세요.' : `초대 링크: ${link}`);
   }, [state.roomId, showToast]);
 
-  const startMeeting = async (topic: string, participants: string[]) => {
-    setBusy(true);
-    const ids = participants.length ? participants : state.team.map((e) => e.id);
-    let meeting: Meeting;
-    try {
-      if (state.llm.useLlm && state.llm.key.trim()) {
-        try {
-          meeting = await createMeetingWithLLM(topic, state.team, {
-            provider: state.llm.provider,
-            key: state.llm.key.trim(),
-            model: state.llm.model.trim(),
-          });
-          showToast('실시간 모델이 회의를 진행했어요.');
-        } catch {
-          meeting = createMeeting(topic, state.team, ids);
-          showToast('실시간 모델 응답이 없어 내장 엔진으로 이어갑니다.');
-        }
-      } else {
-        meeting = createMeeting(topic, state.team, ids);
-      }
-      const externals = externalExperts(state.team, meeting.participants);
-      if (externals.length) {
-        meeting = {
-          ...meeting,
-          bridgeStatus: Object.fromEntries(externals.map((e) => [e.id, 'pending' as const])),
-        };
-      }
-      setState((s) => ({ ...s, meetings: [meeting, ...s.meetings] }));
-      setActiveId(meeting.id);
-      setOpenTab('team');
+  const startSession = useCallback(
+    (topic: string) => {
+      const session = createLiveSession(topic, state.team, state.team.map((e) => e.id));
+      setState((s) => ({ ...s, sessions: [session, ...s.sessions].slice(0, 10) }));
+      setActiveId(session.id);
       setTab('office');
+      void sendRoom([
+        { senderId: 'host', senderName: '오피스', kind: 'system', text: `작업을 시작합니다 · ${topic}` },
+      ]);
+      void updateRoomTopic(state.roomId, topic);
+      showToast('회의를 시작했어요. 끝나면 자동으로 작업에 들어갑니다.');
+    },
+    [state.team, state.roomId, sendRoom, showToast],
+  );
+
+  const updateSession = useCallback(
+    (next: LiveSession) => {
+      setState((s) => ({
+        ...s,
+        sessions: s.sessions.map((x) => (x.id === next.id ? next : x)),
+      }));
+    },
+    [],
+  );
+
+  const activeSession = state.sessions.find((s) => s.id === activeId) ?? null;
+
+  /* 회의 → 작업 전환과 완료를 외부 참여자 화면에도 알린다 */
+  useEffect(() => {
+    if (!activeSession) return;
+    const last = activeSession.messages[activeSession.messages.length - 1];
+    const stage = last?.stage;
+    if (stage && stagePosted.current[activeSession.id] !== stage && activeSession.messages.length > 3) {
+      const prev = stagePosted.current[activeSession.id];
+      stagePosted.current[activeSession.id] = stage;
+      if (prev === 'meet' && stage !== 'meet') {
+        void sendRoom([{ senderId: 'host', senderName: '오피스', kind: 'system', text: '회의 합의 완료 · 각자 책상에서 작업을 시작합니다.' }]);
+      }
+    }
+    if (activeSession.status === 'done' && !donePosted.current.has(activeSession.id)) {
+      donePosted.current.add(activeSession.id);
       void sendRoom([
         {
           senderId: 'host',
           senderName: '오피스',
           kind: 'system',
-          text: `회의를 시작합니다 · ${meeting.topic}`,
+          text: `결과물 완성 · ${activeSession.spec.title} (${activeSession.spec.brand}) — 실행 결과가 열렸습니다.`,
         },
       ]);
-      void updateRoomTopic(state.roomId, meeting.topic);
-
-      if (externals.length) {
-        const meetingId = meeting.id;
-        const names = externals.map((e) => e.name).join(', ');
-        collectBridgeTurns(meeting, state.team)
-          .then((result) => {
-            setState((s) => ({
-              ...s,
-              meetings: s.meetings.map((m) => (m.id === meetingId ? mergeBridgeTurns(m, result) : m)),
-            }));
-            const failed = externals.filter((e) => result.status[e.id] === 'fail');
-            const ok = externals.filter((e) => result.status[e.id] === 'ok');
-            if (ok.length) showToast(`${ok.map((e) => e.name).join(', ')}님이 외부 AI로 회의에 참여했어요.`);
-            else if (failed.length) showToast(`${names} 외부 연결에 실패해 내장 발언으로 진행했어요.`);
-          })
-          .catch(() => {
-            setState((s) => ({
-              ...s,
-              meetings: s.meetings.map((m) =>
-                m.id === meetingId
-                  ? { ...m, bridgeStatus: Object.fromEntries(externals.map((e) => [e.id, 'fail' as const])) }
-                  : m,
-              ),
-            }));
-            showToast(`${names} 외부 연결에 실패해 내장 발언으로 진행했어요.`);
-          });
-      }
-    } finally {
-      setBusy(false);
     }
-  };
+  }, [activeSession, sendRoom]);
 
-  const updateMeeting = useCallback(
-    (m: Meeting) => {
-      const prev = state.meetings.find((x) => x.id === m.id);
-      if (prev && prev.status !== 'done' && m.status === 'done' && !postedMeetings.current.has(m.id)) {
-        postedMeetings.current.add(m.id);
-        const transcript = meetingToRoomMessages(m, (id) => state.team.find((e) => e.id === id)?.name ?? 'AI 직원');
-        void sendRoom(transcript);
-      }
-      setState((s) => ({ ...s, meetings: s.meetings.map((x) => (x.id === m.id ? m : x)) }));
+  const postRoom = useCallback(
+    (items: { senderId: string; senderName: string; senderRole?: string; kind: 'host' | 'guest' | 'agent' | 'system'; text: string }[]) => {
+      void sendRoom(items);
     },
-    [state.meetings, state.team, sendRoom],
+    [sendRoom],
   );
-
-  const activeMeeting = state.meetings.find((m) => m.id === activeId) ?? null;
-
-  const revise = (text: string) => {
-    if (!activeMeeting) return;
-    const next = reviseMeeting(activeMeeting, text, state.team);
-    updateMeeting(next);
-  };
-
-  const toggleCheck = (id: string) => {
-    if (!activeMeeting) return;
-    updateMeeting({
-      ...activeMeeting,
-      report: {
-        ...activeMeeting.report,
-        checklist: activeMeeting.report.checklist.map((c) => (c.id === id ? { ...c, done: !c.done } : c)),
-      },
-    });
-  };
 
   const addExpert = (e: Expert) => {
     setState((s) => ({ ...s, team: [...s.team, e] }));
-    showToast(`${e.name}님이 팀에 합류했어요.`);
+    showToast(`${e.name}님이 팀에 합류했어요. 3D 오피스에도 바로 섭니다.`);
   };
 
   const saveExpert = (e: Expert) => {
@@ -255,15 +205,19 @@ function OfficeApp() {
     showToast('모든 기록을 지웠어요. 처음부터 다시 시작해요.');
   };
 
-  const openMeeting = (id: string, t: 'team' | 'joint' | 'report' = 'joint') => {
-    setActiveId(id);
-    setOpenTab(t);
-    setTab('office');
-  };
-
   const goto = (t: Tab) => {
     setActiveId(null);
     setTab(t);
+  };
+
+  const focusNew = () => {
+    setActiveId(null);
+    setTab('office');
+    window.setTimeout(() => {
+      const el = document.querySelector<HTMLInputElement>('[data-testid="topic-input"]');
+      el?.focus();
+      el?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }, 120);
   };
 
   return (
@@ -275,11 +229,14 @@ function OfficeApp() {
           </div>
           <nav className="rail-nav" aria-label="주요 메뉴">
             {NAV.map((n) => (
-              <button key={n.key} type="button" className={`rail-item ${tab === n.key && !activeMeeting ? 'rail-item--on' : ''}`} onClick={() => goto(n.key)}>
-                <Icon name={n.icon} size={18} color={tab === n.key && !activeMeeting ? '#3A6FC4' : '#8E8A99'} />
-                {n.key === 'new' ? '새 회의 열기' : n.label}
+              <button key={n.key} type="button" className={`rail-item ${tab === n.key && !activeSession ? 'rail-item--on' : ''}`} onClick={() => goto(n.key)}>
+                <Icon name={n.icon} size={18} color={tab === n.key && !activeSession ? '#3A6FC4' : '#8E8A99'} />
+                {n.label}
               </button>
             ))}
+            <button type="button" className="rail-item" onClick={focusNew}>
+              <Icon name="sparkle" size={18} color="#8E8A99" /> 새 작업
+            </button>
           </nav>
           <div className="rail-card">
             <h4>우리 팀 {state.team.length}명</h4>
@@ -297,8 +254,7 @@ function OfficeApp() {
           <div className="rail-card">
             <h4>이번 주 실행</h4>
             <p className="hint" style={{ fontSize: 12 }}>
-              보고서 {state.meetings.filter((m) => m.status === 'done').length}개 · 팀 회의{' '}
-              {state.meetings.length}개
+              결과물 {state.sessions.filter((s) => s.status === 'done').length}개 · 작업 {state.sessions.length}개
             </p>
             <p className="hint" style={{ fontSize: 11, marginTop: 6 }}>
               버전 {APP_VERSION}
@@ -318,7 +274,7 @@ function OfficeApp() {
             <div className="topbar-right">
               <button type="button" className="icon-btn" onClick={() => setSheet('notice')} aria-label="알림" data-testid="notice-btn">
                 <Icon name="bell" size={19} color="#4A4757" />
-                {(updateInfo || activeMeeting) && <span className="badge-dot" />}
+                {(updateInfo || activeSession) && <span className="badge-dot" />}
               </button>
               <button type="button" className="topbar-ava" onClick={() => goto('profile')} aria-label="내 정보">
                 <img src={`${import.meta.env.BASE_URL}avatars/cota.webp`} alt="" />
@@ -326,42 +282,35 @@ function OfficeApp() {
             </div>
           </header>
 
-          {activeMeeting ? (
-            <MeetingScreen
-              key={activeMeeting.id}
-              meeting={activeMeeting}
+          {activeSession ? (
+            <StudioScreen
+              key={activeSession.id}
+              session={activeSession}
               team={state.team}
-              initialTab={openTab}
-              onBack={() => setActiveId(null)}
-              onUpdate={updateMeeting}
-              onRevise={revise}
-              onToggleCheck={toggleCheck}
-              onToast={showToast}
               guests={guestMessages}
-              onApplyGuest={(text) => revise(text)}
-              onCopyLink={copyRoomLink}
               online={roomOnline}
+              onUpdate={updateSession}
+              onBack={() => setActiveId(null)}
+              onToast={showToast}
+              onShare={copyRoomLink}
+              post={postRoom}
+              llm={state.llm}
             />
           ) : tab === 'office' ? (
-            <OfficeScreen
+            <Office3DHome
               userName={state.userName || '현우'}
               team={state.team}
-              meetings={state.meetings}
-              onStart={(t) => startMeeting(t, state.team.map((e) => e.id))}
-              onOpenMeeting={openMeeting}
-              onInvite={() => setSheet('invite')}
-              onOpenProfile={() => goto('profile')}
-              onCopyLink={copyRoomLink}
-              guestCount={guestCount}
+              sessions={state.sessions}
               guests={guestMessages}
               online={roomOnline}
+              onStart={startSession}
+              onOpenSession={(id) => setActiveId(id)}
+              onInvite={() => setSheet('invite')}
+              onCopyLink={copyRoomLink}
+              onOpenProfile={() => goto('profile')}
             />
-          ) : tab === 'new' ? (
-            <NewMeetingScreen team={state.team} busy={busy} onCreate={startMeeting} />
-          ) : tab === 'meetings' ? (
-            <MeetingsScreen meetings={state.meetings} team={state.team} onOpen={openMeeting} onNew={() => goto('new')} />
-          ) : tab === 'reports' ? (
-            <ReportsScreen meetings={state.meetings} team={state.team} onOpen={openMeeting} onNew={() => goto('new')} />
+          ) : tab === 'sessions' ? (
+            <SessionsScreen sessions={state.sessions} onOpen={(id) => setActiveId(id)} onNew={focusNew} />
           ) : (
             <ProfileScreen
               state={state}
@@ -373,7 +322,7 @@ function OfficeApp() {
               onChange={(patch) => setState((s) => ({ ...s, ...patch }))}
               onReset={reset}
               onToast={showToast}
-              onOpenMeeting={(id, t) => openMeeting(id, t ?? 'joint')}
+              onOpenMeeting={(id) => setActiveId(id)}
             />
           )}
         </div>
@@ -383,29 +332,29 @@ function OfficeApp() {
             <button
               key={n.key}
               type="button"
-              className={`nav-item ${tab === n.key && !activeMeeting ? 'nav-item--on' : ''}`}
+              className={`nav-item ${tab === n.key && !activeSession ? 'nav-item--on' : ''}`}
               onClick={() => goto(n.key)}
               aria-current={tab === n.key ? 'page' : undefined}
             >
-              <Icon name={n.icon} size={21} color={tab === n.key && !activeMeeting ? '#5AA9FF' : '#A9A294'} />
+              <Icon name={n.icon} size={21} color={tab === n.key && !activeSession ? '#5AA9FF' : '#A9A294'} />
               {n.label}
             </button>
           ))}
-          <button type="button" className="nav-item" onClick={() => goto('new')} aria-label="새 회의 열기" data-testid="nav-ai">
+          <button type="button" className="nav-item" onClick={focusNew} aria-label="새 작업" data-testid="nav-ai">
             <span className="nav-ai">
               <Icon name="sparkle" size={25} color="#fff" />
             </span>
-            <span className="nav-ai-label">AI</span>
+            <span className="nav-ai-label">새 작업</span>
           </button>
-          {NAV.slice(3).map((n) => (
+          {NAV.slice(2).map((n) => (
             <button
               key={n.key}
               type="button"
-              className={`nav-item ${tab === n.key && !activeMeeting ? 'nav-item--on' : ''}`}
+              className={`nav-item ${tab === n.key && !activeSession ? 'nav-item--on' : ''}`}
               onClick={() => goto(n.key)}
               aria-current={tab === n.key ? 'page' : undefined}
             >
-              <Icon name={n.icon} size={21} color={tab === n.key && !activeMeeting ? '#5AA9FF' : '#A9A294'} />
+              <Icon name={n.icon} size={21} color={tab === n.key && !activeSession ? '#5AA9FF' : '#A9A294'} />
               {n.label}
             </button>
           ))}
@@ -431,15 +380,15 @@ function OfficeApp() {
           <div className="sheet" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true" aria-label="메뉴">
             <div className="sheet-handle" />
             <div className="sheet-title">메뉴</div>
-            <div className="sheet-sub">회의실에서 할 수 있는 일들이에요.</div>
+            <div className="sheet-sub">3D 오피스에서 할 수 있는 일들이에요.</div>
             <div style={{ marginTop: 12 }}>
-              <button type="button" className="list-row" onClick={() => { setSheet(null); goto('new'); }}>
+              <button type="button" className="list-row" onClick={() => { setSheet(null); focusNew(); }}>
                 <span className="list-row-icon" style={{ background: '#FFF0EB' }}>
                   <Icon name="sparkle" size={16} color="#E0705A" />
                 </span>
                 <span style={{ flex: 1 }}>
-                  <span className="list-row-label">새 회의 열기</span>
-                  <span className="list-row-sub">주제를 적으면 팀이 모입니다</span>
+                  <span className="list-row-label">새 작업 시작</span>
+                  <span className="list-row-sub">주제를 적으면 회의 → 작업 → 실행까지 자동</span>
                 </span>
                 <Icon name="chevron" size={16} color="#C0B6A6" />
               </button>
@@ -459,35 +408,27 @@ function OfficeApp() {
                 </span>
                 <span style={{ flex: 1 }}>
                   <span className="list-row-label">AI 엔진 설정</span>
-                  <span className="list-row-sub">내장 엔진 / 내 API 키로 실시간 회의</span>
+                  <span className="list-row-sub">내장 엔진 / 내 API 키로 실시간 대화</span>
                 </span>
                 <Icon name="chevron" size={16} color="#C0B6A6" />
               </button>
-              <button
-                type="button"
-                className="list-row"
-                onClick={() => {
-                  setSheet(null);
-                  goto('profile');
-                  showToast('팀 구성에서 직원별 설정을 열 수 있어요.');
-                }}
-              >
+              <button type="button" className="list-row" onClick={() => { setSheet(null); goto('sessions'); }}>
                 <span className="list-row-icon" style={{ background: '#E8F8F1' }}>
-                  <Icon name="share" size={16} color="#2F9D7C" />
+                  <Icon name="code" size={16} color="#2F9D7C" />
                 </span>
                 <span style={{ flex: 1 }}>
-                  <span className="list-row-label">외부 AI 연결</span>
-                  <span className="list-row-sub">하크 같은 외부 AI를 회의실 멤버로 연결</span>
+                  <span className="list-row-label">만든 결과물 모아보기</span>
+                  <span className="list-row-sub">작업별 실행 결과·코드·버전</span>
                 </span>
                 <Icon name="chevron" size={16} color="#C0B6A6" />
               </button>
-              <button type="button" className="list-row" onClick={() => { setSheet(null); goto('reports'); }}>
-                <span className="list-row-icon" style={{ background: '#E8F8F1' }}>
-                  <Icon name="chart" size={16} color="#2F9D7C" />
+              <button type="button" className="list-row" onClick={() => { setSheet(null); void copyRoomLink(); }}>
+                <span className="list-row-icon" style={{ background: '#FFF6EE' }}>
+                  <Icon name="share" size={16} color="#E0705A" />
                 </span>
                 <span style={{ flex: 1 }}>
-                  <span className="list-row-label">실행 보고서 모아보기</span>
-                  <span className="list-row-sub">회의 결과와 체크리스트 진행률</span>
+                  <span className="list-row-label">외부 참여자 초대</span>
+                  <span className="list-row-sub">링크로 들어온 동료가 3D 회의에 함께 참여</span>
                 </span>
                 <Icon name="chevron" size={16} color="#C0B6A6" />
               </button>
@@ -507,15 +448,26 @@ function OfficeApp() {
             <div style={{ marginTop: 12 }}>
               <div className="list-row">
                 <span className="list-row-icon" style={{ background: '#EEF6FF' }}>
-                  <Icon name="sparkle" size={16} color="#3C86D6" />
+                  <Icon name="users" size={16} color="#3C86D6" />
                 </span>
                 <span style={{ flex: 1 }}>
-                  <span className="list-row-label">AI 직원 {state.team.length}명이 대기 중</span>
+                  <span className="list-row-label">AI 직원 {state.team.length}명 대기 중</span>
                   <span className="list-row-sub">
                     {DEPTS.map((d) => `${d.short} ${teamOf(state.team, d.key).length}`).join(' · ')}
                   </span>
                 </span>
               </div>
+              {guestCount > 0 && (
+                <div className="list-row">
+                  <span className="list-row-icon" style={{ background: '#E8F8F1' }}>
+                    <Icon name="share" size={16} color="#2F9D7C" />
+                  </span>
+                  <span style={{ flex: 1 }}>
+                    <span className="list-row-label">외부 참여자 {guestCount}명 함께</span>
+                    <span className="list-row-sub">실시간으로 회의 타임라인에 참여 중</span>
+                  </span>
+                </div>
+              )}
               <div className="list-row">
                 <span className="list-row-icon" style={{ background: '#E8F8F1' }}>
                   <Icon name="download" size={16} color="#2F9D7C" />
@@ -527,14 +479,14 @@ function OfficeApp() {
                   </span>
                 </span>
               </div>
-              {activeMeeting && (
+              {activeSession && (
                 <button type="button" className="list-row" onClick={() => setSheet(null)}>
                   <span className="list-row-icon" style={{ background: '#FFF6EE' }}>
                     <Icon name="clock" size={16} color="#E0705A" />
                   </span>
                   <span style={{ flex: 1 }}>
-                    <span className="list-row-label">진행 중인 회의</span>
-                    <span className="list-row-sub">{activeMeeting.topic}</span>
+                    <span className="list-row-label">진행 중인 작업</span>
+                    <span className="list-row-sub">{activeSession.spec.title}</span>
                   </span>
                 </button>
               )}

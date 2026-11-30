@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import type { AppState } from '../types';
-import { DEPTS, DEPT_BY_KEY, teamOf } from '../data/experts';
+import { DEPTS, teamOf } from '../data/experts';
 import { Avatar } from './Avatar';
 import { Icon } from './Icons';
 import { APP_VERSION, APK_URL, WEB_URL } from '../store';
@@ -32,13 +32,13 @@ export function ProfileScreen({
 }: ProfileScreenProps) {
   const [confirmReset, setConfirmReset] = useState(false);
   const [llmDraft, setLlmDraft] = useState(state.llm);
-  const reports = state.meetings.filter((m) => m.status === 'done');
+  const reports = state.sessions.filter((m) => m.status === 'done');
 
   const saveLlm = () => {
     onChange({ llm: llmDraft });
     onToast(
       llmDraft.useLlm && llmDraft.key
-        ? '실시간 모델 설정을 저장했어요. 새 회의부터 적용됩니다.'
+        ? '실시간 모델 설정을 저장했어요. 새 작업부터 적용됩니다. 모델이 회의 대화와 결과물 설계를 맡고, 실행 코드는 안전한 내장 빌더가 만듭니다.'
         : '내장 엔진으로 진행합니다. 언제든 바꿀 수 있어요.',
     );
   };
@@ -64,7 +64,7 @@ export function ProfileScreen({
             }}
           />
           <div className="hint" style={{ fontSize: 11.5, marginTop: 3 }}>
-            AI 오피스 대표 · 회의 {state.meetings.length}개 · 보고서 {reports.length}개
+            AI 오피스 대표 · 작업 {state.sessions.length}개 · 완성된 결과물 {reports.length}개
           </div>
         </div>
         <span className="pill pill--lav">무료</span>
@@ -140,7 +140,7 @@ export function ProfileScreen({
           <span className={`pill ${llmDraft.useLlm ? 'pill--mint' : 'pill--sky'}`}>{llmDraft.useLlm ? '실시간 모델' : '내장 엔진'}</span>
         </div>
         <p className="hint" style={{ marginBottom: 12 }}>
-          기본은 설치 없이 바로 쓰는 내장 회의 엔진이에요. 내 API 키를 넣으면 실제 모델이 회의를 진행합니다.
+          기본은 설치 없이 바로 쓰는 내장 엔진이에요. 내 API 키를 넣으면 실제 모델이 회의 대화와 결과물 설계를 맡습니다. 실행 코드는 안전한 내장 빌더가 만들고, 모델이 고친 제목·색·화면 요소가 그대로 반영됩니다.
         </p>
         <div className="list-row" style={{ borderTop: 0, paddingTop: 0 }}>
           <div style={{ flex: 1 }}>
@@ -255,24 +255,24 @@ export function ProfileScreen({
       <div className="card">
         <div className="sec">
           <div className="sec-title">
-            <Icon name="clock" size={17} color="#5AA9FF" /> 최근 회의
+            <Icon name="clock" size={17} color="#5AA9FF" /> 최근 작업
           </div>
-          <span className="pill">{state.meetings.length}개</span>
+          <span className="pill">{state.sessions.length}개</span>
         </div>
-        {state.meetings.length === 0 ? (
-          <p className="hint">아직 회의가 없어요. 오피스 탭에서 주제를 적어 시작해 보세요.</p>
+        {state.sessions.length === 0 ? (
+          <p className="hint">아직 작업이 없어요. 오피스 탭에서 주제를 적어 시작해 보세요.</p>
         ) : (
-          state.meetings.slice(0, 3).map((m) => (
-            <button key={m.id} type="button" className="list-row" onClick={() => onOpenMeeting(m.id, m.status === 'done' ? 'report' : 'team')}>
+          state.sessions.slice(0, 3).map((m) => (
+            <button key={m.id} type="button" className="list-row" onClick={() => onOpenMeeting(m.id)}>
               <span className="list-row-icon" style={{ background: '#FFF6EE' }}>
                 <Icon name="edit" size={16} color="#E0705A" />
               </span>
               <div style={{ flex: 1, minWidth: 0 }}>
                 <div className="list-row-label" style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                  {m.topic}
+                  {m.spec.title}
                 </div>
                 <div className="list-row-sub">
-                  {DEPT_BY_KEY[m.analysis.domainLabel === '앱·서비스' ? 'product' : 'marketing'].short} · {m.status === 'done' ? '보고서 완료' : '진행 중'}
+                  {m.spec.brand} · {m.status === 'done' ? '실행 완료' : '진행 중'}
                 </div>
               </div>
               <Icon name="chevron" size={16} color="#C0B6A6" />

@@ -265,13 +265,13 @@ export function useRoomSync(roomId: string | null, roomInfo?: { name: string; ho
         const roomInfo = await fetchRoomInfo(roomId);
         if (!cancelled && roomInfo) setRoom(roomInfo);
         window.clearTimeout(timer);
-        timer = window.setTimeout(poll, 4000);
+        timer = window.setTimeout(poll, 2000);
         return;
       } else {
         onlineRef.current = false;
         setOnline(false);
       }
-      timer = window.setTimeout(poll, 4000);
+      timer = window.setTimeout(poll, 2000);
     };
     void poll();
 

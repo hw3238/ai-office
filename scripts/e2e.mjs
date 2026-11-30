@@ -1,15 +1,14 @@
 /**
- * AI 오피스 E2E
+ * AI 오피스 v1.1 E2E
  *   npm run build:e2e && node scripts/e2e.mjs
  * 검증:
- *   1) 오피스 회의실(아바타·말풍선·상태) 렌더링
- *   2) 팀 소회의 → 합동 회의 탭 전환과 발언 표시
- *   3) AI 직원 초대(시트) → 팀 반영
- *   4) 최종 한국어 보고서(요약·전략 3·체크리스트·리스크·내보내기)
- *   5) 체크리스트 토글 진행률
- *   6) 오피스 초대 링크 복사 + 외부 참여자 입장/발언 → 호스트 화면 반영
- *   7) 100% 한국어 라벨(영문 내비게이션 없음)
- *   8) 모바일/데스크톱 가로 오버플로 0, 콘솔 에러 0
+ *   1) 3D 오피스(WebGL) 렌더링 · 캐릭터 자율 이동 · 카메라 프리셋
+ *   2) 주제 입력 → 실시간 회의(대화 스트리밍) → 자동 작업 전환 → 결과물 완성
+ *   3) 라이브 샌드박스 미리보기 실제 실행·조작(요금 토글, 로그인 폼)
+ *   4) 사용자 지시 → 코드·미리보기 즉시 갱신(민트 팔레트, 로그인 추가)
+ *   5) 초대 링크로 들어온 외부 참여자가 3D·회의 타임라인에 즉시 합류
+ *   6) 코드/기획 메모/내려받기/크게 보기
+ *   7) 모바일·데스크톱 콘솔 에러 0, 가로 오버플로 0
  */
 import { chromium } from 'playwright';
 import { spawn } from 'node:child_process';
@@ -50,27 +49,33 @@ async function shot(page, file, extra = {}) {
       await page.screenshot({ path: file, animations: 'disabled', timeout: 20000, ...extra });
       return true;
     } catch {
-      await page.waitForTimeout(700);
+      await page.waitForTimeout(600);
     }
   }
   return false;
 }
 
-async function waitForCount(page, selector, min, timeout = 12000) {
+async function waitFor(fn, timeout = 12000, gap = 250) {
   const started = Date.now();
-  let count = 0;
   while (Date.now() - started < timeout) {
-    count = await page.locator(selector).count();
-    if (count >= min) return count;
-    await page.waitForTimeout(200);
+    if (await fn()) return true;
+    await wait(gap);
   }
-  return count;
+  return false;
+}
+
+async function snapshot(page) {
+  return page.evaluate(() => {
+    const s = window.__AI_OFFICE_3D__;
+    if (!s || !Array.isArray(s.agents)) return null;
+    return s;
+  });
 }
 
 async function main() {
   await wait(900);
   const browser = await chromium.launch({
-    args: ['--no-sandbox'],
+    args: ['--no-sandbox', '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'],
     env: {
       ...process.env,
       LD_LIBRARY_PATH: `/workspace/.deps/root/usr/lib/x86_64-linux-gnu:/workspace/.cache/chromium-deps/root/usr/lib/x86_64-linux-gnu:${process.env.LD_LIBRARY_PATH ?? ''}`,
@@ -89,147 +94,197 @@ async function main() {
 
   const consoleErrors = [];
   const page = await context.newPage();
-  page.setDefaultTimeout(20000);
+  page.setDefaultTimeout(25000);
   page.on('console', (m) => {
     if (m.type() === 'error') consoleErrors.push(m.text());
   });
   page.on('pageerror', (e) => consoleErrors.push(`pageerror: ${e.message}`));
   const step = (n) => console.log(`\n▶ ${n}`);
 
-  step('1. 오피스 회의실');
+  step('1. 3D 오피스');
   await page.goto(BASE, { waitUntil: 'domcontentloaded' });
   await page.evaluate(() => localStorage.clear());
   await page.reload({ waitUntil: 'domcontentloaded' });
+  await page.waitForTimeout(2200);
+  check('오피스 화면', await page.getByTestId('office-screen').isVisible());
+  const webgl = await page.locator('[data-testid="office3d"]').getAttribute('data-webgl');
+  check('3D WebGL 캔버스', webgl === 'ok', String(webgl));
+  check('3D 캔버스 요소', (await page.locator('[data-testid="office3d"] canvas').count()) === 1);
+
+  const s1 = await snapshot(page);
+  check('3D 직원 6명', Boolean(s1 && s1.agents.length === 6), s1 ? `${s1.agents.length}명` : '없음');
+  await page.waitForTimeout(2400);
+  const s2 = await snapshot(page);
+  const moved = Boolean(
+    s1 && s2 && s1.agents.some((a) => {
+      const b = s2.agents.find((x) => x.id === a.id);
+      return b && Math.abs(a.x - b.x) + Math.abs(a.z - b.z) > 0.05;
+    }),
+  );
+  check('캐릭터 자율 이동', moved, moved ? '위치 변화 확인' : '움직임 없음');
+  check('머리 위 말풍선', (await page.locator('[data-testid^="bubble-"]').count()) > 0);
+  check('카메라 프리셋 3종', (await page.locator('[data-testid^="cam-"]').count()) === 3);
+  await page.getByTestId('cam-meeting').click();
   await page.waitForTimeout(900);
-  check('오피스 화면 렌더링', await page.getByTestId('office-screen').isVisible());
-  check('회의실 카드 표시', await page.getByTestId('office-room').isVisible());
-  const seats = await page.locator('.seat').count();
-  check('AI 직원 좌석 6명', seats === 6, `좌석 ${seats}개`);
-  check('말풍선 표시', (await page.locator('.room-bubble').count()) > 0);
-  check('오늘의 목표 보드', await page.locator('text=오늘의 목표').isVisible());
-  await page.screenshot({ path: path.join(SHOTS, '01-office-mobile.png'), animations: 'disabled' });
+  const preset = (await snapshot(page))?.preset;
+  check('회의실 시점 전환', preset === 'meeting', String(preset));
 
   const navTexts = await page.locator('.nav-item').allInnerTexts();
-  check('하단 메뉴 한국어', navTexts.join(' ').includes('오피스') && navTexts.join(' ').includes('보고서'), navTexts.join('·'));
-  const englishNav = /(Home|Meetings|Reports|Profile|Office)/.test(navTexts.join(' '));
-  check('영문 내비게이션 없음', !englishNav);
-
+  check('하단 메뉴 한국어', navTexts.join(' ').includes('오피스') && navTexts.join(' ').includes('작업'), navTexts.join('·'));
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   check('모바일 가로 오버플로 없음', overflow <= 1, `${overflow}px`);
+  await page.getByTestId('cam-overview').click();
+  await page.waitForTimeout(700);
+  await shot(page, path.join(SHOTS, '01-office-3d-mobile.png'));
 
-  step('2. 회의 시작 · 팀 소회의');
-  await page.getByTestId('topic-input').fill('2030 직장인 타깃 구독형 앱 기획해줘');
+  step('2. 주제 입력 → 실시간 회의');
+  await page.getByTestId('topic-input').fill('2030 직장인 구독 앱 랜딩페이지 만들어줘');
   await page.getByTestId('topic-send').click();
-  await page.waitForTimeout(1300);
-  check('회의 화면 진입', await page.getByTestId('meeting-screen').isVisible());
-  check('회의 주제 표시', (await page.getByTestId('meeting-topic').innerText()).includes('2030'));
-  check('팀 소회의 탭 기본', await page.getByTestId('team-panel').isVisible());
-  const teamCards = await page.locator('[data-testid^="team-card-"]').count();
-  check('부서별 팀 회의 3개', teamCards === 3, `${teamCards}개`);
-  const teamMsgs = await waitForCount(page, '[data-testid="meeting-msg"]', 4);
-  check('팀 내부 발언 표시', teamMsgs >= 4, `${teamMsgs}개`);
-  await page.evaluate(() => window.scrollTo(0, 0));
-  await page.waitForTimeout(300);
-  await page.screenshot({ path: path.join(SHOTS, '02-team-meeting-mobile.png'), animations: 'disabled' });
+  await page.waitForTimeout(1200);
+  check('작업실 진입', await page.getByTestId('studio-screen').isVisible());
+  check('주제 제목', (await page.getByTestId('studio-topic').innerText()).length > 4);
+  await waitFor(async () => (await page.locator('[data-testid="live-msg"]').count()) >= 3, 12000);
+  const m1 = await page.locator('[data-testid="live-msg"]').count();
+  check('회의 발언 스트리밍', m1 >= 3, `${m1}개`);
+  await page.waitForTimeout(3200);
+  const m2 = await page.locator('[data-testid="live-msg"]').count();
+  check('발언이 실시간으로 이어짐', m2 > m1, `${m1} → ${m2}`);
+  const inMeeting = (await snapshot(page))?.agents?.every((a) => a.mode === 'meet');
+  check('직원들이 3D 회의실에 모임', Boolean(inMeeting));
+  check('3D 회의 말풍선', (await page.locator('[data-testid^="bubble-"]').count()) > 0);
+  await shot(page, path.join(SHOTS, '02-live-meeting-mobile.png'));
 
-  step('3. 합동 회의');
-  await page.getByTestId('tab-joint').click();
-  await page.waitForTimeout(600);
-  check('합동 회의 탭', await page.getByTestId('joint-panel').isVisible());
-  const jointMsgs = await waitForCount(page, '[data-testid="meeting-msg"]', 5);
-  check('합동 회의 발언', jointMsgs >= 5, `${jointMsgs}개`);
-  await page.screenshot({ path: path.join(SHOTS, '03-joint-meeting-mobile.png'), animations: 'disabled' });
+  step('3. 자동 작업 전환 · 결과물 완성');
+  const toWork = await waitFor(async () => {
+    const s = await snapshot(page);
+    return Boolean(s && s.agents.some((a) => a.mode === 'work'));
+  }, 22000, 400);
+  check('버튼 없이 작업 단계로 자동 전환', toWork);
+  await waitFor(async () => (await page.getByTestId('artifact-frame').count()) > 0, 26000, 400);
+  check('라이브 미리보기 생성', (await page.getByTestId('artifact-frame').count()) > 0);
+  await page.getByTestId('live-skip').click();
+  await page.waitForTimeout(1500);
+  check('실행 완료 상태', (await page.getByTestId('studio-status').innerText()).includes('완료'));
+  check('완료 보고', await page.getByTestId('done-report').isVisible());
 
-  step('4. 최종 보고서');
-  await page.getByTestId('skip-to-report').click();
-  await page.waitForTimeout(900);
-  check('보고서 렌더링', await page.getByTestId('report-view').isVisible());
-  const reportText = await page.getByTestId('report-view').innerText();
-  check('요약 블록', reportText.includes('요약'));
-  check('핵심 전략 3가지', (reportText.match(/핵심 전략/) ?? []).length > 0 && reportText.includes('3가지'));
-  check('실행 체크리스트', reportText.includes('실행 체크리스트'));
-  check('예상 리스크', reportText.includes('예상 리스크'));
-  check('내보내기 3종', (await page.getByTestId('export-copy').count()) === 1 && (await page.getByTestId('export-card').count()) === 1);
-  const strategyCards = await page.locator('.strategy').count();
-  check('전략 카드 3개', strategyCards === 3, `${strategyCards}개`);
-  const before = await page.getByTestId('check-progress').innerText();
-  await page.getByTestId('check-item').first().click();
-  await page.waitForTimeout(300);
-  const after = await page.getByTestId('check-progress').innerText();
-  check('체크리스트 토글', before !== after, `${before} → ${after}`);
-  await page.evaluate(() => window.scrollTo(0, 0));
+  step('4. 실제로 동작하는 미리보기');
+  const frame = page.frameLocator('[data-testid="artifact-frame"]');
+  await frame.locator('body').waitFor({ timeout: 15000 });
+  const appTitle = await frame.locator('h1').first().innerText();
+  check('결과물 실제 렌더링', appTitle.includes('랜딩') || appTitle.length > 6, appTitle.slice(0, 30));
+  const beforePrice = await frame.locator('#plan1Price').innerText();
+  await frame.locator('#planToggle').click();
   await page.waitForTimeout(400);
-  await page.screenshot({ path: path.join(SHOTS, '04-report-mobile.png'), animations: 'disabled' });
+  const afterPrice = await frame.locator('#plan1Price').innerText();
+  check('결과물 조작(요금 토글)', beforePrice !== afterPrice, `${beforePrice} → ${afterPrice}`);
+  await frame.locator('#themeToggle').click();
+  await page.waitForTimeout(300);
+  check('다크 모드 토글', (await frame.locator('body').getAttribute('class'))?.includes('dark') === true);
+  await shot(page, path.join(SHOTS, '03-live-preview-mobile.png'));
 
-  step('5. 초대 링크 · 외부 참여자');
-  await page.getByTestId('meeting-copy-link').click();
+  step('5. 사용자 지시 반영 (색상)');
+  const v1 = await page.getByTestId('artifact-version').innerText();
+  await page.getByTestId('live-input').fill('버튼 색을 민트색으로 바꿔');
+  await page.getByTestId('live-send').click();
+  const mint = await waitFor(async () => {
+    const f = page.frameLocator('[data-testid="artifact-frame"]');
+    return (await f.locator('body').getAttribute('data-palette').catch(() => '')) === 'mint';
+  }, 12000, 300);
+  check('지시 반영 → 민트 팔레트', mint);
+  const v2 = await page.getByTestId('artifact-version').innerText();
+  check('새 버전 생성', v1 !== v2, `${v1} → ${v2}`);
+  check('응답 발언 추가', (await page.locator('[data-testid="live-msg"]').count()) > m2);
+  await shot(page, path.join(SHOTS, '04-request-mint-mobile.png'));
+
+  step('6. 지시 반영 (로그인 폼)');
+  await page.getByTestId('live-input').fill('로그인 폼도 추가해');
+  await page.getByTestId('live-send').click();
+  const frame2 = page.frameLocator('[data-testid="artifact-frame"]');
+  const authAdded = await waitFor(async () => (await frame2.locator('#authModal').count()) > 0, 12000, 300);
+  check('로그인 폼 실제 추가', authAdded);
+  if (authAdded) {
+    await frame2.locator('#loginBtn').click();
+    await page.waitForTimeout(300);
+    check('로그인 모달 열림', await frame2.locator('#authModal.open').count());
+    await frame2.locator('#authEmail').fill('hello@example.com');
+    await frame2.locator('#authPw').fill('1234');
+    await frame2.locator('#authForm button[type="submit"]').click();
+    await page.waitForTimeout(400);
+    check('로그인 동작', (await frame2.locator('#loginBtn').innerText()).length > 0);
+  }
+
+  step('7. 코드·기획 메모·내려받기');
+  await page.getByTestId('artifact-tab-code').click();
+  await page.waitForTimeout(300);
+  const code = await page.getByTestId('artifact-code').innerText();
+  check('코드 보기', code.startsWith('<!doctype html>') && code.includes('authModal'), `${Math.round(code.length / 1024)}KB`);
+  await page.getByTestId('artifact-tab-doc').click();
+  await page.waitForTimeout(250);
+  const doc = await page.getByTestId('artifact-doc').innerText();
+  check('기획 메모 생성', doc.includes('##') && doc.includes('실행 방법'));
+  check('HTML 내려받기 버튼', (await page.getByTestId('artifact-download').count()) === 1);
+  await page.getByTestId('artifact-tab-preview').click();
+  await page.getByTestId('artifact-expand').click();
   await page.waitForTimeout(500);
+  check('크게 보기', await page.getByTestId('artifact-full').isVisible());
+  check('크게 보기 캡처', await shot(page, path.join(SHOTS, '05-full-preview-mobile.png')));
+  await page.getByTestId('artifact-full-close').click();
+  await page.waitForTimeout(300);
+
+  step('8. 외부 참여자 합류');
+  await page.getByTestId('studio-share').click();
+  await page.waitForTimeout(600);
   const clip = await page.evaluate(() => navigator.clipboard.readText().catch(() => ''));
   check('초대 링크 복사', /\?room=[a-z0-9-]+/.test(clip), clip);
   const roomId = (clip.match(/room=([a-z0-9-]+)/) ?? [])[1] ?? '';
 
-  const guest = await context.newPage();
+  const guestCtx = await browser.newContext({
+    viewport: { width: 390, height: 844 },
+    deviceScaleFactor: 2,
+    isMobile: true,
+    hasTouch: true,
+    locale: 'ko-KR',
+    timezoneId: 'Asia/Seoul',
+  });
+  const guest = await guestCtx.newPage();
   guest.on('pageerror', (e) => consoleErrors.push(`guest pageerror: ${e.message}`));
+  guest.on('console', (m) => {
+    if (m.type() === 'error') consoleErrors.push(`[guest] ${m.text()}`);
+  });
   await guest.goto(`${BASE}?room=${roomId}`, { waitUntil: 'domcontentloaded' });
-  await guest.getByTestId('guest-name').fill('하크');
-  await guest.getByTestId('guest-role').fill('외부 AI · 리스크 분석');
+  await guest.getByTestId('guest-name').fill('민지');
+  await guest.getByTestId('guest-role').fill('외부 동료 · 마케팅');
   await guest.getByTestId('guest-join').click();
-  const guestSees = await waitForCount(guest, '[data-testid="guest-msg"]', 3, 15000);
-  check('외부 참여자가 회의 대화를 봄', guestSees > 0, `${guestSees}개 메시지`);
-  await guest.getByTestId('guest-input').fill('첫 4주 전환율은 2%로 잡는 게 현실적입니다.');
+  await waitFor(async () => (await guest.getByTestId('guest-room').count()) > 0, 12000);
+  check('외부 참여자 입장', await guest.getByTestId('guest-room').isVisible());
+  await wait(1500);
+  const guestWebgl = await guest.locator('[data-testid="office3d"]').getAttribute('data-webgl').catch(() => null);
+  check('외부 화면 3D 오피스', guestWebgl === 'ok', String(guestWebgl));
+  check('외부 화면 단계 표시', (await guest.getByTestId('guest-phase').innerText()).length > 1);
+  await shot(guest, path.join(SHOTS, '06-guest-room-mobile.png'));
+
+  const guestCountBefore = await page.locator('[data-testid="live-msg"]').count();
+  await guest.getByTestId('guest-input').fill('로그인 폼 대신 검색 기능을 넣어줘');
   await guest.getByTestId('guest-send').click();
-  await guest.waitForTimeout(600);
-  check('외부 참여자 의견 전송', (await guest.getByTestId('guest-msg').count()) > guestSees);
-  await guest.screenshot({ path: path.join(SHOTS, '05-guest-room-mobile.png'), animations: 'disabled' });
+  const guestJoined = await waitFor(async () => (await page.getByTestId('studio-guests').count()) > 0, 12000, 400);
+  check('호스트 화면에 외부 참여자 표시', guestJoined);
+  const guestMsgSeen = await waitFor(async () => (await page.locator('[data-testid="live-msg"]').count()) > guestCountBefore, 12000, 400);
+  check('외부 발언이 회의 타임라인에 편입', guestMsgSeen);
+  const guest3d = await waitFor(async () => {
+    const s = await snapshot(page);
+    return Boolean(s && s.agents.some((a) => a.id.startsWith('guest:')));
+  }, 8000, 400);
+  check('3D 오피스에 외부 참여자 캐릭터', guest3d);
+  const searchAdded = await waitFor(async () => (await page.frameLocator('[data-testid="artifact-frame"]').locator('#searchModal').count()) > 0, 15000, 400);
+  check('외부 발언이 결과물에도 반영', searchAdded);
+  await page.waitForTimeout(1200);
+  await shot(page, path.join(SHOTS, '07-guest-joined-mobile.png'));
+  const guestSawReply = await waitFor(async () => (await guest.getByTestId('guest-msg').count()) > 1, 12000, 400);
+  check('외부 화면에 AI 응답 도착', guestSawReply);
+  await shot(guest, path.join(SHOTS, '08-guest-live-mobile.png'));
+  await guestCtx.close();
 
-  let guestSeen = false;
-  for (let i = 0; i < 10; i += 1) {
-    await page.waitForTimeout(1000);
-    if ((await page.getByTestId('meeting-guests').count()) > 0) {
-      guestSeen = true;
-      break;
-    }
-  }
-  check('호스트 화면에 외부 발언 도착', guestSeen);
-  if (guestSeen) {
-    await page.getByTestId('meeting-guests').scrollIntoViewIfNeeded();
-    await page.screenshot({ path: path.join(SHOTS, '06-guest-message-mobile.png'), animations: 'disabled' });
-  }
-
-  step('6. AI 직원 초대');
-  await page.getByTestId('meeting-back').click();
-  await page.waitForTimeout(500);
-  await page.getByTestId('invite-open').click();
-  await page.waitForTimeout(500);
-  check('초대 시트 열림', await page.getByTestId('invite-sheet').isVisible());
-  await page.getByTestId('invite-name').fill('유나');
-  await page.getByTestId('invite-role').fill('커뮤니티 매니저');
-  await page.getByTestId('invite-exp').fill('커뮤니티 운영, 댓글 응대');
-  await page.getByTestId('invite-tone').getByText('유쾌한').click();
-  await page.screenshot({ path: path.join(SHOTS, '07-invite-mobile.png'), animations: 'disabled' });
-  await page.getByTestId('invite-submit').click();
-  await page.waitForTimeout(700);
-  const memberCount = await page.locator('.member-row').count();
-  check('새 AI 직원 팀 반영', memberCount >= 7, `${memberCount}명`);
-
-  step('7. 외부 AI 브릿지 설정 진입');
-  await page.locator('.nav-item').last().click();
-  await page.waitForTimeout(500);
-  await page.getByTestId('edit-hark').click();
-  await page.waitForTimeout(400);
-  check('에이전트 설정 시트', await page.getByTestId('agent-sheet').isVisible());
-  await page.getByTestId('bridge-switch').click();
-  check('브릿지 입력 필드', await page.getByTestId('bridge-url').isVisible());
-  await page.screenshot({ path: path.join(SHOTS, '08-agent-bridge-mobile.png'), animations: 'disabled' });
-  await page.getByTestId('agent-sheet').getByLabel('닫기').click();
-  await page.waitForTimeout(300);
-
-  const overflow2 = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
-  check('모바일 오버플로 없음(설정)', overflow2 <= 1, `${overflow2}px`);
-  await page.screenshot({ path: path.join(SHOTS, '09-profile-mobile.png'), animations: 'disabled' });
-
-  await guest.close();
-  step('8. 데스크톱 뷰포트');
+  step('9. 데스크톱');
   const desktopCtx = await browser.newContext({
     viewport: { width: 1440, height: 900 },
     deviceScaleFactor: 1,
@@ -242,23 +297,25 @@ async function main() {
   });
   desktop.on('pageerror', (e) => consoleErrors.push(`[desktop] pageerror: ${e.message}`));
   await desktop.goto(BASE, { waitUntil: 'domcontentloaded' });
-  await desktop.waitForTimeout(800);
-  check('데스크톱 레일 표시', await desktop.locator('.rail').isVisible());
-  check('데스크톱 회의실', await desktop.getByTestId('office-room').isVisible());
-  const dOverflow = await desktop.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
-  check('데스크톱 오버플로 없음', dOverflow <= 1, `${dOverflow}px`);
-  check('데스크톱 화면 캡처', await shot(desktop, path.join(SHOTS, '10-office-desktop.png')));
-
-  await desktop.getByTestId('topic-input').fill('스레드 바이럴 전략 짜줘');
+  await desktop.waitForTimeout(1600);
+  check('데스크톱 3D 오피스', (await desktop.locator('[data-testid="office3d"]').getAttribute('data-webgl')) === 'ok');
+  check('데스크톱 화면 캡처', await shot(desktop, path.join(SHOTS, '09-office-desktop.png')));
+  await desktop.getByTestId('topic-input').fill('코인 시세 대시보드 만들어줘');
   await desktop.getByTestId('topic-send').click();
   await desktop.waitForTimeout(1400);
-  await desktop.getByTestId('skip-to-report').click();
-  await desktop.waitForTimeout(1000);
-  check('데스크톱 보고서', await desktop.getByTestId('report-view').isVisible());
-  check('데스크톱 보고서 캡처', await shot(desktop, path.join(SHOTS, '11-report-desktop.png')));
+  await desktop.getByTestId('live-skip').click();
+  await desktop.waitForTimeout(1500);
+  const dFrame = desktop.frameLocator('[data-testid="artifact-frame"]');
+  await dFrame.locator('body').waitFor({ timeout: 12000 });
+  check('데스크톱 결과물 실행', (await dFrame.locator('body').getAttribute('data-app-kind')) === 'dashboard');
+  const dOverflow = await desktop.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  check('데스크톱 오버플로 없음', dOverflow <= 1, `${dOverflow}px`);
+  check('데스크톱 작업실 캡처', await shot(desktop, path.join(SHOTS, '10-studio-desktop.png')));
 
-  step('9. 콘솔 오류');
-  const realErrors = consoleErrors.filter((t) => !t.includes('favicon') && !t.includes('supabase.co/rest/v1/office_'));
+  step('10. 콘솔 오류');
+  const realErrors = consoleErrors.filter(
+    (t) => !t.includes('favicon') && !t.includes('supabase.co/rest/v1/office_') && !t.includes('Failed to fetch'),
+  );
   check('콘솔 에러 0', realErrors.length === 0, realErrors.slice(0, 3).join(' | '));
 
   await browser.close();

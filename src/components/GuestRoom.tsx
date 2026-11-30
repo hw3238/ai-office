@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ensureRoom, officeLink, useRoomSync, type RoomMessage } from '../lib/room';
 import { Icon } from './Icons';
+import { OfficeWorld } from '../office3d/OfficeWorld';
+import { DEFAULT_TEAM } from '../data/experts';
 
 interface GuestRoomProps {
   roomId: string;
@@ -23,6 +25,29 @@ export function GuestRoom({ roomId }: GuestRoomProps) {
     return msg ? msg.text.replace('회의가 열렸습니다 · ', '') : '';
   }, [messages]);
   const roomTitle = room?.topic || topicFromMessage || 'AI 오피스 회의실';
+  const phase = useMemo(() => {
+    const tail = messages.slice(-8).map((m) => m.text).join(' ');
+    if (tail.includes('결과물 완성')) return 'done' as const;
+    if (tail.includes('작업을 시작합니다') || tail.includes('작업 단계') || tail.includes('각자 책상')) return 'work' as const;
+    return 'meet' as const;
+  }, [messages]);
+  const agents = useMemo<{ id: string; name: string; color: string; guest?: boolean }[]>(
+    () => [
+      ...DEFAULT_TEAM.map((e) => ({ id: e.id, name: e.name, color: e.color })),
+      ...(me ? [{ id: `guest:${me}`, name: me, color: '#FFC978', guest: true }] : []),
+    ],
+    [me],
+  );
+  const activity = useMemo(() => {
+    const out: Record<string, { mode: 'idle' | 'meet' | 'work' }> = {};
+    for (const a of agents) out[a.id] = { mode: a.guest ? 'meet' : phase === 'done' ? 'idle' : phase };
+    return out;
+  }, [agents, phase]);
+  const lastAgent = useMemo(() => [...messages].reverse().find((m) => m.kind === 'agent'), [messages]);
+  const bubbles = useMemo(() => {
+    const recent = messages.filter((m) => m.kind === 'agent').slice(-3);
+    return recent.map((m) => ({ actor: m.senderId, name: m.senderName, text: m.text, at: m.createdAt, kind: 'talk' }));
+  }, [messages]);
 
   useEffect(() => {
     try {
@@ -200,12 +225,24 @@ export function GuestRoom({ roomId }: GuestRoomProps) {
                 {room?.hostName ? `${room.hostName}님의 오피스 · ` : ''}참여자 {me} ({role})
               </div>
             </div>
-            <span className="pill pill--lav">외부 참여자</span>
+            <span className={`pill ${phase === 'done' ? 'pill--done' : 'pill--lav'}`} data-testid="guest-phase">
+              {phase === 'done' ? '결과물 완성' : phase === 'work' ? '작업 실행 중' : '회의 중'}
+            </span>
           </div>
           <p className="hint" style={{ marginTop: 10, fontSize: 12 }}>
-            회의실 대화를 읽고 아래에 의견을 남겨 주세요. 보낸 의견은 오피스 사용자가 회의에 반영할 수 있어요.
+            우리 팀처럼 함께 참여 중이에요. 남긴 말은 회의 타임라인에 바로 들어가고 AI 직원들이 받아쳐 답합니다.
           </p>
         </div>
+
+        <OfficeWorld
+          agents={agents}
+          activity={activity}
+          speakerId={lastAgent?.senderId ?? null}
+          messages={bubbles}
+          preset={phase === 'meet' ? 'meeting' : phase === 'work' ? 'desk' : 'overview'}
+          height={230}
+          compact
+        />
 
         <div className="guest-thread" ref={threadRef} aria-live="polite" data-testid="guest-thread">
           {messages.length === 0 ? (
@@ -220,6 +257,9 @@ export function GuestRoom({ roomId }: GuestRoomProps) {
           )}
         </div>
 
+        <div className="guest-team-row">
+          <span className="sdot" /> 외부 참여 {me} · AI 직원 {DEFAULT_TEAM.length}명과 함께
+        </div>
         <div className="guest-composer">
           <label className="sr-only" htmlFor="guest-input">
             의견 남기기

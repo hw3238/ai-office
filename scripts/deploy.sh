@@ -48,7 +48,7 @@ cat > "$STAGE/version.json" <<JSON
   "app": "ai-office",
   "name": "AI 오피스",
   "version": "$VERSION",
-  "versionCode": 1,
+  "versionCode": 2,
   "web": "https://hw3238.github.io/ai-office/",
   "apk": "https://hw3238.github.io/ai-office/releases/ai-office.apk",
   "apkSize": $APK_SIZE,
@@ -59,7 +59,7 @@ JSON
 cat > "$STAGE/version.js" <<JSON
 window.AI_OFFICE_VERSION = {
   "version": "$VERSION",
-  "versionCode": 1,
+  "versionCode": 2,
   "apk": "https://hw3238.github.io/ai-office/releases/ai-office.apk",
   "apkSize": $APK_SIZE,
   "releasedAt": "$(date +%Y-%m-%d)"

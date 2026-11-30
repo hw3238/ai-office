@@ -165,7 +165,10 @@ export interface AppState {
   userName: string;
   roomId: string;
   team: Expert[];
+  /** 예전 회의 기록 (호환용) */
   meetings: Meeting[];
+  /** 실시간 회의 → 작업 → 실행 세션 */
+  sessions: import('./live/types').LiveSession[];
   llm: LLMSettings;
   seenIntro: boolean;
 }

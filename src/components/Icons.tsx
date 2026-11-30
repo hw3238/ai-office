@@ -40,6 +40,8 @@ const PATHS: Record<string, string> = {
   lock: 'M7 10.5V8a5 5 0 0 1 10 0v2.5M5.5 10.5h13v9.5h-13z',
   sun: 'M12 17a5 5 0 1 0 0-10 5 5 0 0 0 0 10ZM12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.2 5.2l1.4 1.4M17.4 17.4l1.4 1.4M18.8 5.2l-1.4 1.4M6.6 17.4l-1.4 1.4',
   coffee: 'M5 8h11v7a4 4 0 0 1-4 4H9a4 4 0 0 1-4-4zM16 9h2a3 3 0 0 1 0 6h-2M6 4.5c.6.6.6 1.4 0 2M10 4.5c.6.6.6 1.4 0 2',
+  expand: 'M4 9V4h5M20 15v5h-5M4 4l6 6M20 20l-6-6',
+  code: 'M9 7 4 12l5 5M15 7l5 5-5 5',
 };
 
 export function Icon({ name, size = 22, color = 'currentColor', strokeWidth = 1.7, className }: IconProps) {
