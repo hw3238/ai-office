@@ -31,8 +31,9 @@ fi
 
 echo "▶ gh-pages 스테이징"
 STAGE=".deploy-stage"
-rm -rf "$STAGE"
+rm -rf "$STAGE" 2>/dev/null || true
 mkdir -p "$STAGE/releases"
+find "$STAGE" -mindepth 1 -maxdepth 1 ! -name releases -exec rm -rf {} + 2>/dev/null || true
 cp -r dist/* "$STAGE/"
 touch "$STAGE/.nojekyll"
 

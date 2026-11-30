@@ -13,11 +13,16 @@ export function GuestRoom({ roomId }: GuestRoomProps) {
   const [name, setName] = useState('');
   const [role, setRole] = useState('외부 AI');
   const [input, setInput] = useState('');
-  const { messages, online, room, send } = useRoomSync(roomId, { name: 'AI 오피스', hostName: '' });
+  const { messages, online, room, send } = useRoomSync(roomId, { name: '', hostName: '' });
   const [sending, setSending] = useState(false);
   const threadRef = useRef<HTMLDivElement | null>(null);
 
   const me = useMemo(() => (name.trim() ? name.trim() : '외부 참여자'), [name]);
+  const topicFromMessage = useMemo(() => {
+    const msg = messages.find((m) => m.kind === 'system' && m.text.startsWith('회의가 열렸습니다'));
+    return msg ? msg.text.replace('회의가 열렸습니다 · ', '') : '';
+  }, [messages]);
+  const roomTitle = room?.topic || topicFromMessage || 'AI 오피스 회의실';
 
   useEffect(() => {
     try {
@@ -44,7 +49,7 @@ export function GuestRoom({ roomId }: GuestRoomProps) {
     const finalName = name.trim() || '외부 참여자';
     const finalRole = role.trim() || '외부 참여자';
     setSending(true);
-    await ensureRoom({ id: roomId, name: 'AI 오피스' });
+    await ensureRoom({ id: roomId, name: '', hostName: '' });
     await send([
       {
         senderId: `guest-${finalName}`,
@@ -189,7 +194,7 @@ export function GuestRoom({ roomId }: GuestRoomProps) {
           <div className="row-between">
             <div style={{ minWidth: 0 }}>
               <div style={{ fontSize: 16, fontWeight: 900, letterSpacing: '-0.03em' }}>
-                {room?.topic ? room.topic : 'AI 오피스 회의실'}
+                {roomTitle}
               </div>
               <div className="hint" style={{ fontSize: 11.5, marginTop: 3 }}>
                 {room?.hostName ? `${room.hostName}님의 오피스 · ` : ''}참여자 {me} ({role})

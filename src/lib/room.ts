@@ -118,18 +118,14 @@ function fromRow(row: RemoteRow): RoomMessage {
 /** Supabase REST: 방이 있는지 확인하고 없으면 만든다 */
 export async function ensureRoom(info: RoomInfo): Promise<boolean> {
   try {
+    const row: Record<string, string> = { id: info.id, updated_at: new Date().toISOString() };
+    if (info.name) row.name = info.name;
+    if (info.hostName) row.host_name = info.hostName;
+    if (info.topic) row.topic = info.topic;
     const res = await fetch(`${SUPABASE_URL}/rest/v1/office_rooms`, {
       method: 'POST',
       headers: { ...headers(), Prefer: 'resolution=merge-duplicates,return=minimal' },
-      body: JSON.stringify([
-        {
-          id: info.id,
-          name: info.name,
-          host_name: info.hostName ?? null,
-          topic: info.topic ?? null,
-          updated_at: new Date().toISOString(),
-        },
-      ]),
+      body: JSON.stringify([row]),
     });
     return res.ok;
   } catch {
@@ -139,10 +135,10 @@ export async function ensureRoom(info: RoomInfo): Promise<boolean> {
 
 export async function updateRoomTopic(roomId: string, topic: string): Promise<boolean> {
   try {
-    const res = await fetch(`${SUPABASE_URL}/rest/v1/office_rooms?id=eq.${encodeURIComponent(roomId)}`, {
-      method: 'PATCH',
-      headers: { ...headers(), Prefer: 'return=minimal' },
-      body: JSON.stringify({ topic, updated_at: new Date().toISOString() }),
+    const res = await fetch(`${SUPABASE_URL}/rest/v1/office_rooms`, {
+      method: 'POST',
+      headers: { ...headers(), Prefer: 'resolution=merge-duplicates,return=minimal' },
+      body: JSON.stringify([{ id: roomId, topic, updated_at: new Date().toISOString() }]),
     });
     return res.ok;
   } catch {
