@@ -55,7 +55,7 @@ npm install
 npm run dev        # http://127.0.0.1:5173
 npm run build      # tsc + vite (웹, base=/ai-office/)
 npm run test       # Vitest (38개)
-npm run build:e2e && npm run e2e   # Playwright 모바일 390×844 + 데스크톱 1440×900 (49개)
+npm run build:e2e && npm run e2e   # Playwright 모바일 390×844 + 데스크톱 1440×900 (51개)
 bash scripts/deploy.sh            # 웹 + APK → gh-pages
 ```
 
