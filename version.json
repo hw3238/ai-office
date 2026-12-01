@@ -1,0 +1,10 @@
+{
+  "app": "ai-office",
+  "name": "AI 오피스",
+  "version": "1.2.0",
+  "versionCode": 3,
+  "web": "https://hw3238.github.io/ai-office/",
+  "apk": "https://hw3238.github.io/ai-office/releases/ai-office.apk",
+  "apkSize": 9769636,
+  "releasedAt": "2026-12-01"
+}
