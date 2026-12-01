@@ -149,6 +149,16 @@ export function answerStatus(text: string, ctx: StatusContext): { replies: Statu
   };
 }
 
+const NEW_TASK = /(만들|제작|기획|개발|출시|생성|써줘|구축)/;
+const MODIFY = /(바꿔|바꾸|고쳐|추가|빼|지워|늘려|줄여|수정|업데이트|색|문구|폰트|로그인|검색|다시|빠르게|민트|파랑|보라|핑크)/;
+
+/** 끝난 작업에 이어 말할 때, 새 작업을 시키는 말인지 */
+export function startsNewTask(text: string): boolean {
+  const t = text.trim();
+  if (!t) return false;
+  return NEW_TASK.test(t) && !MODIFY.test(t);
+}
+
 /** 첫 대화가 질문일 때 — 회의 대신 바로 답하는 한 줄 대본 */
 export function questionBeats(text: string, team: Expert[], roster: Roster, to?: string): { actor: string; text: string; stage: Stage }[] {
   const answer = answerStatus(text, { session: null, team, roster, to });

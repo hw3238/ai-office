@@ -49,13 +49,13 @@ AI 직원 6명이 **따뜻한 클레이 디오라마 오피스**에서 실시간
 npm install
 npm run dev        # http://127.0.0.1:5173
 npm run build      # tsc + vite (웹, base=/ai-office/)
-npm run test       # Vitest 57개 (디오라마 좌표·장면·상태답변 포함)
-npm run build:e2e && npm run e2e   # Playwright 76개 (모바일 390×844 · 데스크톱 1440×900)
+npm run test       # Vitest 58개 (디오라마 좌표·장면·상태답변 포함)
+npm run build:e2e && npm run e2e   # Playwright 79개 (모바일 390×844 · 데스크톱 1440×900)
 bash scripts/deploy.sh            # 웹 + APK → gh-pages
 ```
 
 E2E는 디오라마·구역 라벨·클레이 캐릭터·수다모드 ON/OFF·자리 이동·1:1 직통 지시·회의→작업 자동 전환·
-결과물 카드·민트 팔레트 수정·상태 질문·외부 참여자 합류·결과 상세/코드/메모·콘솔 에러 0·가로 오버플로 0을 확인합니다.
+결과물 카드·새 작업 시작·민트 팔레트 수정·상태 질문·외부 참여자 합류·결과 상세/코드/메모·콘솔 에러 0·가로 오버플로 0을 확인합니다.
 
 ## 구조
 

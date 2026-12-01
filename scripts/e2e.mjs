@@ -319,6 +319,16 @@ async function main() {
   await page.waitForTimeout(400);
   check('결과 목록', (await page.getByTestId('result-item').count()) >= 1);
 
+  step('9b. 끝난 뒤 새 작업 시작');
+  await page.getByTestId('nav-map').click();
+  await page.waitForTimeout(500);
+  await page.getByTestId('live-input').fill('이번 달 가계부 앱 만들어줘');
+  await page.getByTestId('live-send').click();
+  await page.waitForTimeout(2600);
+  check('새 요청이 새 작업으로 시작', (await page.getByTestId('now-title').innerText()).includes('가계부'), await page.getByTestId('now-title').innerText());
+  check('새 작업도 회의부터', (await page.getByTestId('office-status').innerText()).includes('회의 중'));
+  check('새 작업은 v1부터', (await page.getByTestId('office-now').innerText()).includes('v1'));
+
   step('10. 데스크톱');
   const desktop = await mk({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1, locale: 'ko-KR', timezoneId: 'Asia/Seoul' });
   const dp = desktop.page;

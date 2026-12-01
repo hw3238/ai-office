@@ -4,7 +4,7 @@ import type { AppState, Expert } from './types';
 import { APP_VERSION, VERSION_JS_URL, loadState, saveState, initialState } from './store';
 import { DEPTS, teamOf } from './data/experts';
 import { createLiveSession, useLiveSession } from './live/useLiveSession';
-import { isStatusQuestion } from './live/answer';
+import { isStatusQuestion, startsNewTask } from './live/answer';
 import { beatsFromPlan, patchSpec, planMeeting } from './live/llm-live';
 import { makeRoster } from './live/director';
 import { buildApp } from './live/builder';
@@ -225,11 +225,16 @@ function OfficeApp() {
     (text: string, to?: string) => {
       const clean = text.trim();
       if (!clean) return;
-      if (activeSession && !(activeSession.askOnly && !isStatusQuestion(clean))) {
+      const ask = isStatusQuestion(clean);
+      const fresh =
+        activeSession &&
+        activeSession.status !== 'running' &&
+        !activeSession.askOnly &&
+        startsNewTask(clean);
+      if (activeSession && !fresh && !(activeSession.askOnly && !ask)) {
         send(clean, 'you', undefined, to);
         return;
       }
-      const ask = isStatusQuestion(clean);
       if (to && ask) {
         /* 상태 질문은 그 직원이 바로 답한다 */
         startSession(clean, true, to);
@@ -337,6 +342,8 @@ function OfficeApp() {
   };
 
   const focusNew = () => {
+    setActiveId(null);
+    setResultId(null);
     setTab('map');
     window.setTimeout(() => {
       const el = document.querySelector<HTMLInputElement>('[data-testid="live-input"]');
