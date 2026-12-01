@@ -79,7 +79,7 @@ function Walker({
 
   const bubble = agent.bubble;
   const chip = agent.chip;
-  const edge = pos.x > 88 ? 'clay--right' : pos.x < 12 ? 'clay--left' : '';
+  const edge = pos.x > 74 ? 'clay--right' : pos.x < 26 ? 'clay--left' : '';
   const lift = stack > 0 ? -46 * stack : 0;
 
   return (

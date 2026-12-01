@@ -128,7 +128,7 @@ export function deskSpot(id: string, i: number): string {
 }
 
 export function idleSpot(id: string, i: number): string {
-  return IDLE_SPOT[id] ?? ['l2', 'c1', 'd5', 'l4', 'c3', 'd6'][i % 6];
+  return IDLE_SPOT[id] ?? ['c1', 'l1', 'd5', 'c3', 'l4', 'd6'][i % 6];
 }
 
 export function loungeSpot(i: number): string {
