@@ -7,6 +7,7 @@ import { makeRoster, createScript } from './director';
 import { buildSpec } from './classify';
 import { analyzeTopic } from '../engine/analyze';
 import { DEPT_BY_KEY } from '../data/experts';
+import { answerStatus, isStatusQuestion, questionBeats } from './answer';
 
 export interface RoomOut {
   senderId: string;
@@ -39,12 +40,26 @@ function uid(prefix: string): string {
   return `${prefix}-${Date.now().toString(36)}-${seq}`;
 }
 
-export function createLiveSession(topic: string, team: Expert[], participants: string[]): LiveSession {
+export function createLiveSession(
+  topic: string,
+  team: Expert[],
+  participants: string[],
+  opts?: { ask?: boolean; to?: string },
+): LiveSession {
   const analysis = analyzeTopic(topic);
   const spec = buildSpec(topic, analysis);
   const ids = participants.length ? participants : team.map((e) => e.id);
   const roster = makeRoster(team, ids);
-  const beats = createScript(topic, analysis, spec, roster);
+  const askOnly = Boolean(opts?.ask) && isStatusQuestion(topic);
+  const beats: Beat[] = askOnly
+    ? questionBeats(topic, team, roster, opts?.to).map((r, i) => ({
+        id: `q${i + 1}`,
+        actor: r.actor,
+        stage: r.stage,
+        text: r.text,
+        delay: 900,
+      }))
+    : createScript(topic, analysis, spec, roster);
   return {
     id: `live-${Date.now().toString(36)}`,
     topic: analysis.topic,
@@ -61,7 +76,7 @@ export function createLiveSession(topic: string, team: Expert[], participants: s
         actor: 'system',
         name: '오피스',
         kind: 'system',
-        text: `회의를 시작합니다 · ${analysis.subject}`,
+        text: askOnly ? `바로 답할게요 · ${analysis.subject}` : `회의를 시작합니다 · ${analysis.subject}`,
         at: Date.now(),
         stage: 'meet',
       },
@@ -72,6 +87,7 @@ export function createLiveSession(topic: string, team: Expert[], participants: s
     engine: 'builtin',
     interventions: 0,
     runs: 0,
+    askOnly,
   };
 }
 
@@ -280,7 +296,7 @@ export function useLiveSession(session: LiveSession | null, opts: Options) {
 
   /** 사용자 한마디 — 대본을 멈추고, 동료들이 바로 대답하고, 코드와 미리보기를 갱신한 뒤 이어간다 */
   const send = useCallback(
-    (text: string, who: 'you' | 'guest' = 'you', guestName?: string) => {
+    (text: string, who: 'you' | 'guest' = 'you', guestName?: string, to?: string) => {
       const s = ref.current;
       const clean = text.trim();
       if (!s || !clean) return;
@@ -290,8 +306,8 @@ export function useLiveSession(session: LiveSession | null, opts: Options) {
       queue.current = [];
 
       const roster = makeRoster(teamRef.current, s.participants);
-      const patch = applyInstruction(s.spec, clean, roster);
       const rounds = s.interventions + 1;
+      const target = to ? teamRef.current.find((e) => e.id === to) : undefined;
       let cur: LiveSession = { ...s, interventions: rounds, status: s.status === 'done' ? 'done' : 'running' };
 
       const userMsg: LiveMessage = {
@@ -303,14 +319,57 @@ export function useLiveSession(session: LiveSession | null, opts: Options) {
         at: Date.now(),
         stage: 'meet',
         round: rounds,
+        to: target?.name,
       };
       cur = { ...cur, messages: [...cur.messages, userMsg] };
       ref.current = cur;
       onChangeRef.current(cur);
 
+      /* 상태·진행 질문은 코드를 건드리지 않고 실제 값으로 답한다 */
+      const ask = answerStatus(clean, { session: s, team: teamRef.current, roster, to: target?.id });
+      if (ask.understood) {
+        runReplyFlow(cur, ask.replies, null, []);
+        return;
+      }
+
+      const patch = applyInstruction(s.spec, clean, roster);
+
+      /* 특정 직원에게 직통으로 지시한 경우: 그 직원이 직접 맡아 답한다 */
+      const withTarget = (replies: typeof patch.replies) => {
+        if (!target) return replies;
+        const lead = replies.find((r) => r.actor === roster.cota);
+        const rest = replies.filter((r) => r !== lead && r.actor !== target.id);
+        const line = patch.understood
+          ? `${patch.changes.join(', ') || '말씀하신 부분'} — 제가 직접 맡아서 바로 반영했습니다.`
+          : `${clean.slice(0, 44)}… 이 부분은 제가 먼저 확인해서 정리해 둘게요. 어느 화면부터 볼지 한 가지만 짚어주세요.`;
+        return [
+          {
+            actor: lead?.actor ?? roster.cota,
+            text: `${target.name}님에게 바로 전달했습니다.`,
+            stage: 'meet' as const,
+          },
+          ...rest,
+          {
+            actor: target.id,
+            text: line,
+            stage: (patch.understood ? 'work' : 'meet') as Stage,
+            chip: '📌 직통 지시',
+          },
+        ];
+      };
+
+      const replies = withTarget(patch.replies);
+
       const cfg = llmRef.current;
       if (cfg?.useLlm && cfg.key.trim() && who === 'you') {
-        const ack = say(cur, roster.cota, '확인했습니다. 실시간 모델에 넘겨서 바로 반영할게요.', 'talk', 'meet', '🧠 모델 반영 중');
+        const ack = say(
+          cur,
+          roster.cota,
+          target ? `${target.name}님에게 넘기고, 실시간 모델에도 같이 물어볼게요.` : '확인했습니다. 실시간 모델에 넘겨서 바로 반영할게요.',
+          'talk',
+          'meet',
+          '🧠 모델 반영 중',
+        );
         ref.current = { ...ack.session, updatedAt: Date.now() };
         onChangeRef.current(ref.current);
         publish(ack.msg);
@@ -323,22 +382,35 @@ export function useLiveSession(session: LiveSession | null, opts: Options) {
             const latest = ref.current;
             if (!latest) return;
             if (!plan) {
-              runReplyFlow(latest, patch.replies, patch.understood && patch.changes.length ? patch.spec : null, patch.changes);
+              runReplyFlow(latest, replies, patch.understood && patch.changes.length ? patch.spec : null, patch.changes);
               return;
             }
             const nextSpec = Object.keys(plan.spec).length ? patchSpec(latest.spec, plan.spec) : null;
-            const lines = plan.lines.map((l) => ({ actor: l.actor, text: l.text, stage: l.stage, chip: '🤖 모델 반영' }));
+            const planLines = plan.lines.map((l) => ({ actor: l.actor, text: l.text, stage: l.stage, chip: '🤖 모델 반영' }));
+            const lines = target
+              ? [
+                  {
+                    actor: target.id,
+                    text: patch.understood
+                      ? `${patch.changes.join(', ') || '말씀하신 부분'} — 제가 맡아서 반영하고, 모델 의견도 같이 볼게요.`
+                      : `${target.name}입니다. 말씀 확인했고 모델 의견까지 같이 정리해 볼게요.`,
+                    stage: (patch.understood ? 'work' : 'meet') as Stage,
+                    chip: '📌 직통 지시',
+                  },
+                  ...planLines.filter((l) => l.actor !== target.id),
+                ]
+              : planLines;
             runReplyFlow(latest, lines, nextSpec, Object.keys(plan.spec));
           })
           .catch(() => {
             const latest = ref.current;
             if (!latest) return;
-            runReplyFlow(latest, patch.replies, patch.understood && patch.changes.length ? patch.spec : null, patch.changes);
+            runReplyFlow(latest, replies, patch.understood && patch.changes.length ? patch.spec : null, patch.changes);
           });
         return;
       }
 
-      runReplyFlow(cur, patch.replies, patch.understood && patch.changes.length ? patch.spec : null, patch.changes);
+      runReplyFlow(cur, replies, patch.understood && patch.changes.length ? patch.spec : null, patch.changes);
     },
     [publish, runReplyFlow, say],
   );

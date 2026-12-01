@@ -171,4 +171,6 @@ export interface AppState {
   sessions: import('./live/types').LiveSession[];
   llm: LLMSettings;
   seenIntro: boolean;
+  /** 수다모드 — 대기 중 직원들이 라운지에서 수다를 떨고 돌아다닌다 */
+  chatter: boolean;
 }

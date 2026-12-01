@@ -107,10 +107,12 @@ export function applyInstruction(prev: AppSpec, text: string, roster: Roster): P
     }
   }
 
-  /* 3. 기능 추가 */
+  /* 3. 기능 추가 — "로그인 대신 검색"처럼 '대신' 뒤의 기능을 우선한다 */
   if (!understood) {
+    const instead = t.match(/(?:대신|말고|빼고)\s*(.+)$/);
+    const focus = instead ? instead[1] : t;
     for (const f of FEATURE_WORDS) {
-      if (!f.words.some((w) => t.includes(w))) continue;
+      if (!f.words.some((w) => focus.includes(w))) continue;
       if (t.includes('빼') || t.includes('지워') || t.includes('없애')) continue;
       if (addFeature(f.key, f.label)) {
         understood = true;

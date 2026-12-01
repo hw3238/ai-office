@@ -4,7 +4,7 @@ import { makeRoomId } from './lib/room';
 
 export const STORAGE_KEY = 'ai-office.state.v2';
 export const LEGACY_KEY = 'ai-office.state.v1';
-export const APP_VERSION = '1.1.0';
+export const APP_VERSION = '1.2.0';
 export const WEB_URL = 'https://hw3238.github.io/ai-office/';
 export const APK_URL = 'https://hw3238.github.io/ai-office/releases/ai-office.apk';
 export const VERSION_URL = 'https://hw3238.github.io/ai-office/version.json';
@@ -20,6 +20,7 @@ export function initialState(): AppState {
     sessions: [],
     llm: { provider: 'openai', key: '', model: '', useLlm: false },
     seenIntro: false,
+    chatter: true,
   };
 }
 
@@ -30,9 +31,11 @@ export function loadState(): AppState {
     const parsed = JSON.parse(raw) as Partial<AppState>;
     const base = initialState();
     const team = Array.isArray(parsed.team) && parsed.team.length ? parsed.team : base.team;
+    const RENAMED: Record<string, string> = { ria: '소라', theo: '민준' };
     const merged = team.map((e) => {
       const def = DEFAULT_TEAM.find((d) => d.id === e.id);
-      return def ? { ...e, avatar: def.avatar, role: e.role || def.role, dept: e.dept || def.dept } : e;
+      const name = RENAMED[e.id] && (e.name === '리하' || e.name === '리아' || e.name === '테오' || !e.name) ? RENAMED[e.id] : e.name;
+      return def ? { ...e, name, avatar: def.avatar, role: e.role || def.role, dept: e.dept || def.dept } : { ...e, name };
     });
     return {
       ...base,
@@ -42,6 +45,7 @@ export function loadState(): AppState {
       meetings: Array.isArray(parsed.meetings) ? parsed.meetings : [],
       sessions: Array.isArray(parsed.sessions) ? parsed.sessions : [],
       llm: { ...base.llm, ...(parsed.llm ?? {}) },
+      chatter: parsed.chatter !== false,
     };
   } catch {
     return initialState();

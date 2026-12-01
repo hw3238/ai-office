@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ensureRoom, officeLink, useRoomSync, type RoomMessage } from '../lib/room';
 import { Icon } from './Icons';
-import { OfficeWorld } from '../office3d/OfficeWorld';
+import { DioramaMap } from '../diorama/DioramaMap';
+import { deskSpot, idleSpot, loungeSpot, meetingSpot, spot } from '../diorama/layout';
 import { DEFAULT_TEAM } from '../data/experts';
 
 interface GuestRoomProps {
@@ -31,23 +32,45 @@ export function GuestRoom({ roomId }: GuestRoomProps) {
     if (tail.includes('작업을 시작합니다') || tail.includes('작업 단계') || tail.includes('각자 책상')) return 'work' as const;
     return 'meet' as const;
   }, [messages]);
-  const agents = useMemo<{ id: string; name: string; color: string; guest?: boolean }[]>(
-    () => [
-      ...DEFAULT_TEAM.map((e) => ({ id: e.id, name: e.name, color: e.color })),
-      ...(me ? [{ id: `guest:${me}`, name: me, color: '#FFC978', guest: true }] : []),
-    ],
-    [me],
-  );
-  const activity = useMemo(() => {
-    const out: Record<string, { mode: 'idle' | 'meet' | 'work' }> = {};
-    for (const a of agents) out[a.id] = { mode: a.guest ? 'meet' : phase === 'done' ? 'idle' : phase };
-    return out;
-  }, [agents, phase]);
   const lastAgent = useMemo(() => [...messages].reverse().find((m) => m.kind === 'agent'), [messages]);
-  const bubbles = useMemo(() => {
-    const recent = messages.filter((m) => m.kind === 'agent').slice(-3);
-    return recent.map((m) => ({ actor: m.senderId, name: m.senderName, text: m.text, at: m.createdAt, kind: 'talk' }));
-  }, [messages]);
+  const diorama = useMemo(() => {
+    const mood: 'idle' | 'meet' | 'work' = phase === 'done' ? 'idle' : phase;
+    const spots: Record<string, ReturnType<typeof spot>> = {};
+    const list = DEFAULT_TEAM.map((e, i) => {
+      const id = mood === 'meet' ? meetingSpot(i) : mood === 'idle' ? idleSpot(e.id, i) : deskSpot(e.id, i);
+      spots[e.id] = spot(id);
+      const mine = [...messages].reverse().find((m) => m.kind === 'agent' && m.senderId === e.id);
+      const lastAny = [...messages].reverse().find((m) => m.kind === 'agent');
+      const fresh = mine && lastAny?.id === mine.id && Date.now() - mine.createdAt < 9000;
+      return {
+        id: e.id,
+        name: e.name,
+        role: e.role,
+        color: e.color,
+        guest: false,
+        mood,
+        speaking: lastAgent?.senderId === e.id,
+        chip: lastAgent?.senderId === e.id ? '🗣️ 발언 중' : undefined,
+        bubble: fresh && mine ? { text: mine.text, at: mine.createdAt } : undefined,
+      };
+    });
+    if (me) {
+      const gid = mood === 'meet' ? meetingSpot(DEFAULT_TEAM.length) : mood === 'idle' ? loungeSpot(1) : 'd5';
+      spots[`guest:${me}`] = spot(gid);
+      list.push({
+        id: `guest:${me}`,
+        name: me,
+        role: role || '외부 참여자',
+        color: '#F3C24B',
+        guest: true,
+        mood,
+        speaking: false,
+        chip: '🤝 함께 참여 중',
+        bubble: undefined,
+      });
+    }
+    return { spots, list };
+  }, [phase, me, role, messages, lastAgent]);
 
   useEffect(() => {
     try {
@@ -230,17 +253,14 @@ export function GuestRoom({ roomId }: GuestRoomProps) {
             </span>
           </div>
           <p className="hint" style={{ marginTop: 10, fontSize: 12 }}>
-            우리 팀처럼 함께 참여 중이에요. 남긴 말은 회의 타임라인에 바로 들어가고 AI 직원들이 받아쳐 답합니다.
+            디오라마 오피스에서 우리 팀처럼 함께 참여 중이에요. 남긴 말은 회의 타임라인에 바로 들어가고 AI 직원들이 받아쳐 답합니다.
           </p>
         </div>
 
-        <OfficeWorld
-          agents={agents}
-          activity={activity}
-          speakerId={lastAgent?.senderId ?? null}
-          messages={bubbles}
-          preset={phase === 'meet' ? 'meeting' : phase === 'work' ? 'desk' : 'overview'}
-          height={230}
+        <DioramaMap
+          agents={diorama.list}
+          spots={diorama.spots}
+          phase={phase === 'done' ? 'idle' : phase === 'work' ? 'work' : 'meet'}
           compact
         />
 

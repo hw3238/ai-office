@@ -165,6 +165,8 @@ export interface LiveMessage {
   stage?: Stage;
   chip?: string;
   round?: number;
+  /** 1:1 직통 지시를 받은 직원 이름 */
+  to?: string;
 }
 
 export interface BuildLog {
@@ -195,6 +197,8 @@ export interface LiveSession {
   interventions: number;
   /** 결과물이 실제로 실행된 횟수 */
   runs: number;
+  /** 상태·진행 질문에 답한 대화형 세션 (결과물 없음) */
+  askOnly?: boolean;
 }
 
 export interface AgentActivity {

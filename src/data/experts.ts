@@ -55,7 +55,7 @@ export const DEFAULT_TEAM: Expert[] = [
   },
   {
     id: 'ria',
-    name: '리아',
+    name: '소라',
     role: '카피·바이럴 마케터',
     dept: 'marketing',
     personality: '사람 말투로 쓰고, 첫 문장에 목숨을 거는 카피라이터',
@@ -66,7 +66,7 @@ export const DEFAULT_TEAM: Expert[] = [
   },
   {
     id: 'theo',
-    name: '테오',
+    name: '민준',
     role: '그로스·수익모델 설계자',
     dept: 'marketing',
     personality: '모든 아이디어를 숫자와 퍼널로 번역하는 사람',
