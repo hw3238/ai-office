@@ -31,15 +31,6 @@ export function LiveChat({ session, team, running, compact, autoScroll, onExpand
   const threadRef = useRef<HTMLDivElement | null>(null);
   const messages = useMemo(() => (limit ? session.messages.slice(-limit) : session.messages), [session.messages, limit]);
 
-  const artifactAt = useMemo(() => {
-    if (session.runs === 0) return -1;
-    for (let i = messages.length - 1; i >= 0; i -= 1) {
-      const k = messages[i].kind;
-      if (k === 'preview' || k === 'final') return i;
-    }
-    return messages.length - 1;
-  }, [messages, session.runs]);
-
   useEffect(() => {
     if (!autoScroll) return;
     const el = threadRef.current;
@@ -52,8 +43,9 @@ export function LiveChat({ session, team, running, compact, autoScroll, onExpand
   return (
     <div className={`chat-thread ${compact ? 'chat-thread--compact' : ''}`} ref={threadRef} data-testid="live-thread" aria-live="polite">
       {messages.map((m, i) => {
-        const prev = messages[i - 1];
-        const stageBreak = m.stage && m.kind !== 'system' && (!prev?.stage || prev.stage !== m.stage);
+        const prev = [...messages.slice(0, i)].reverse().find((x) => x.kind !== 'user' && x.kind !== 'guest' && x.kind !== 'system');
+        const stageBreak =
+          m.stage && m.kind !== 'system' && m.kind !== 'user' && m.kind !== 'guest' && (!prev?.stage || prev.stage !== m.stage);
         const actor = team.find((x) => x.id === m.actor);
         const guest = m.actor.startsWith('guest:');
         return (
@@ -73,7 +65,6 @@ export function LiveChat({ session, team, running, compact, autoScroll, onExpand
                 <div className="chat-body">
                   <div className="chat-name">
                     {m.name}
-                    {m.kind === 'user' && <span className="chat-role">나</span>}
                     {guest && <span className="chat-role">외부 참여</span>}
                     {m.to && <span className="chat-role chat-role--to">→ {m.to}</span>}
                     {m.chip && <span className="chat-chip">{m.chip}</span>}
@@ -81,11 +72,6 @@ export function LiveChat({ session, team, running, compact, autoScroll, onExpand
                   <div className={`chat-bubble ${m.kind === 'preview' || m.kind === 'final' ? 'chat-bubble--hi' : ''}`}>{m.text}</div>
                 </div>
                 <span className="chat-time">{formatTime(m.at)}</span>
-              </div>
-            )}
-            {artifactAt === i && (
-              <div className="chat-artifact">
-                <ArtifactCard session={session} running={running} onExpand={onExpandArtifact} onToast={onToast} />
               </div>
             )}
           </div>
@@ -112,6 +98,12 @@ export function LiveChat({ session, team, running, compact, autoScroll, onExpand
               <i />
             </div>
           </div>
+        </div>
+      )}
+
+      {session.runs > 0 && (
+        <div className="chat-artifact chat-artifact--end">
+          <ArtifactCard session={session} running={running} onExpand={onExpandArtifact} onToast={onToast} />
         </div>
       )}
     </div>
